@@ -1,0 +1,14 @@
+# data and checkpoints live on the external disk (symlinks here), working copies on the SSD
+data/
+data-hot/
+runs/
+# Python and tools
+__pycache__/
+*.py[oc]
+.venv
+.pytest_cache/
+.vscode/
+.playwright-mcp/
+# ESP-IDF build output
+build/
+sdkconfig.old
