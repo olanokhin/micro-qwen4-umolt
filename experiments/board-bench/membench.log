@@ -1,0 +1,29 @@
+# membench on the ESP32-S3 N16R8 (240 MHz, PSRAM octal 80 MHz, flash QIO 80 MHz, data cache 64 KB / 64 B lines),
+# no Wi-Fi, 2026-11-28. Same bytes (the first 2 MB of the model partition) in every memory. 3 passes, identical.
+=== membench start; free internal 344 KB, PSRAM 8189 KB
+SRAM     144 KB | seq32  365.2 MB/s | seq128 1915.0 MB/s | W4R in=192  193.4 MB/s | W4R in=576  240.6 MB/s | random 64 B  0.31 us, 16 B  0.16 us
+PSRAM   2048 KB | seq32   85.3 MB/s | seq128   89.8 MB/s | W4R in=192   75.8 MB/s | W4R in=576   80.0 MB/s | random 64 B  1.40 us, 16 B  0.70 us
+flash   2048 KB | seq32   31.8 MB/s | seq128   32.0 MB/s | W4R in=192   30.7 MB/s | W4R in=576   31.1 MB/s | random 64 B  2.02 us, 16 B  1.91 us
+PIE fallbacks: 0
+
+# Data cache 32 KB (64 B lines), same test, 2026-11-28: +31 KB free internal, no change in PSRAM or flash speed.
+=== membench start; free internal 375 KB, PSRAM 8189 KB
+SRAM     144 KB | seq32  365.2 MB/s | seq128 1911.5 MB/s | W4R in=192  193.2 MB/s | W4R in=576  240.7 MB/s | random 64 B  0.31 us, 16 B  0.16 us
+PSRAM   2048 KB | seq32   85.3 MB/s | seq128   89.8 MB/s | W4R in=192   75.6 MB/s | W4R in=576   79.8 MB/s | random 64 B  1.42 us, 16 B  0.70 us
+flash   2048 KB | seq32   31.8 MB/s | seq128   32.0 MB/s | W4R in=192   30.6 MB/s | W4R in=576   31.1 MB/s | random 64 B  2.05 us, 16 B  1.95 us
+
+# Data cache 16 KB (32 B lines): the first try dropped off USB (the cable/port, not the image); retried and it runs.
+# Free internal the same as with 32 KB (the freed block is 32 KB either way), PSRAM 32% slower: 32 KB is the pick.
+=== membench start; free internal 374 KB, PSRAM 8189 KB
+SRAM     144 KB | seq32  365.2 MB/s | seq128 1913.2 MB/s | W4R in=192  193.2 MB/s | W4R in=576  240.7 MB/s | random 64 B  0.31 us, 16 B  0.16 us
+PSRAM   2048 KB | seq32   58.1 MB/s | seq128   60.9 MB/s | W4R in=192   51.3 MB/s | W4R in=576   54.0 MB/s | random 64 B  1.13 us, 16 B  0.51 us
+flash   2048 KB | seq32   26.4 MB/s | seq128   26.9 MB/s | W4R in=192   24.9 MB/s | W4R in=576   25.5 MB/s | random 64 B  2.45 us, 16 B  1.17 us
+
+# Two cores, data cache 64 KB, W4R in=576. Each core runs its own rows; both start together.
+2core PSRAM alone, core 1          | core1  79.7 MB/s
+2core PSRAM split over 2 cores     | core0  44.8 MB/s | core1  44.8 MB/s | together  89.5 MB/s   (+12%: the bus is full)
+2core SRAM alone, core 1           | core1 237.8 MB/s
+2core SRAM split over 2 cores      | core0 166.8 MB/s | core1 167.2 MB/s | together 311.1 MB/s   (+31%)
+2core core0 SRAM + core1 PSRAM     | core0 166.5 MB/s | core1  79.7 MB/s   (PSRAM stream not slowed at all)
+2core flash alone, core 1          | core1  31.1 MB/s
+2core core0 PSRAM + core1 flash    | core0  23.8 MB/s | core1  23.8 MB/s   (flash reads drag PSRAM from 80 to 24)

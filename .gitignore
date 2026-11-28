@@ -12,3 +12,9 @@ __pycache__/
 # ESP-IDF build output
 build/
 sdkconfig.old
+# membench: generated configs and extra build dirs (the *.defaults files are the source)
+experiments/board-bench/membench/sdkconfig
+experiments/board-bench/membench/sdkconfig.dc16
+experiments/board-bench/membench/sdkconfig.dc32
+build-*/
+dependencies.lock
