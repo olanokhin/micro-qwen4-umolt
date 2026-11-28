@@ -342,18 +342,45 @@ static esp_err_t h_generate(httpd_req_t *req) {
     return ESP_OK;
 }
 
+#ifdef MQ_STA_SSID
+// Station mode (lab builds with .env): join the home network, reconnect when dropped, print the address once we have it.
+static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
+    if (base == WIFI_EVENT && (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED)) {
+        if (id == WIFI_EVENT_STA_DISCONNECTED) printf("Wi-Fi: not connected to \"%s\", retrying\n", MQ_STA_SSID);
+        esp_wifi_connect();
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        ip_event_got_ip_t *e = data;
+        printf("\nWi-Fi: joined \"%s\" -> open http://" IPSTR "\n", MQ_STA_SSID, IP2STR(&e->ip_info.ip));
+    }
+}
+#endif
+
 static void start_web(void) {
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_create_default_wifi_ap();
     wifi_init_config_t wcfg = WIFI_INIT_CONFIG_DEFAULT();
+#ifdef MQ_STA_SSID
+    esp_netif_create_default_wifi_sta();
+    ESP_ERROR_CHECK(esp_wifi_init(&wcfg));
+    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL));
+    wifi_config_t sta = {0};
+    strlcpy((char *)sta.sta.ssid, MQ_STA_SSID, sizeof sta.sta.ssid);
+    strlcpy((char *)sta.sta.password, MQ_STA_PASS, sizeof sta.sta.password);
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta));
+    ESP_ERROR_CHECK(esp_wifi_start());
+    esp_wifi_set_ps(WIFI_PS_NONE);   // no modem sleep: steadier timing for the speed tests
+#else
+    esp_netif_create_default_wifi_ap();
     ESP_ERROR_CHECK(esp_wifi_init(&wcfg));
     wifi_config_t ap = {.ap = {.ssid = AP_SSID, .ssid_len = sizeof(AP_SSID) - 1, .password = AP_PASS,
                                .channel = 6, .max_connection = 2, .authmode = WIFI_AUTH_WPA2_PSK}};
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
     ESP_ERROR_CHECK(esp_wifi_start());
+#endif
 
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.stack_size = 6144;     // generation runs in its own task on core 1, so the server needs a smaller stack
@@ -368,7 +395,9 @@ static void start_web(void) {
     httpd_register_uri_handler(srv, &u1);
     httpd_register_uri_handler(srv, &u2);
     httpd_register_uri_handler(srv, &u3);
+#ifndef MQ_STA_SSID
     printf("\nWi-Fi: network \"%s\", password \"%s\" -> open http://192.168.4.1\n", AP_SSID, AP_PASS);
+#endif
 }
 
 // ---------------------------------------------------------------- console

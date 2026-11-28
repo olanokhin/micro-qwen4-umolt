@@ -9,3 +9,23 @@ idf_component_register(SRCS "main.c" "${MQ}/microqwen.c"
                                      esp_wifi esp_http_server esp_netif esp_event nvs_flash)
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -Wno-unused-function -ffp-contract=off)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE MQ_ESP32=1 MQ_PIE=1)
+
+# Home Wi-Fi (station mode) for lab tests: if ../.env exists (it is git-ignored), the board joins that network instead
+# of starting its own access point. .env holds two lines: WIFI_SSID=... and WIFI_PASS=... (see .env.example).
+# The values end up inside the firmware image, so a build made with .env must not be published.
+set(MQ_ENV ${CMAKE_CURRENT_SOURCE_DIR}/../.env)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MQ_ENV})
+if(EXISTS ${MQ_ENV})
+    foreach(KEY WIFI_SSID WIFI_PASS)
+        file(STRINGS ${MQ_ENV} LINE REGEX "^${KEY}=" LIMIT_COUNT 1)
+        string(REGEX REPLACE "^${KEY}=" "" VAL "${LINE}")
+        string(STRIP "${VAL}" VAL)
+        string(REPLACE "\\" "\\\\" VAL "${VAL}")
+        string(REPLACE "\"" "\\\"" VAL "${VAL}")
+        set(MQ_${KEY} "${VAL}")
+    endforeach()
+    if(MQ_WIFI_SSID)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE "MQ_STA_SSID=\"${MQ_WIFI_SSID}\"" "MQ_STA_PASS=\"${MQ_WIFI_PASS}\"")
+        message(STATUS "micro-qwen: station mode, joins the network from .env")
+    endif()
+endif()
