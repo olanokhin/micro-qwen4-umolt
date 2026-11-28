@@ -1,0 +1,217 @@
+"""micro-qwen4 base training on MLX (Mac). Writes the files the dashboard reads (runs/<name>/).
+
+    PYTHONPATH=. ../micro-qwen3/.venv/bin/python scripts/train.py --data data-hot/ts2-v4096-w512 --out runs/x \\
+        --set hidden_size=192 --set num_layers=5 --tokens 200e6 --branches 25e6,50e6,100e6 --lr 3e-3
+
+Schedule: WSD (warmup, then a constant peak, then a linear decay to zero over the last --decay-frac of the run).
+--branches: at these token counts in the constant part, a short decay branch (--decay-frac of the count) runs on a
+copy of the weights and optimizer, is evaluated and thrown away; the main run then continues. So one run gives the
+result for several budgets: a branch at 50M reports at 60M tokens seen (50M + 20% decay), the main run at --tokens.
+Data: whole stories packed into windows of 512 (scripts/prepare_data.py); the loss skips the padding.
+Evaluation: whole held-out stories of the official V2 validation file, each from its <|endoftext|>: bits per byte of
+the story text and the loss by position in the story.
+
+Files: config.json (model), recipe.json (all arguments), status.json, train.jsonl, log.jsonl, eval.json, model.safetensors.
+"""
+import argparse, json, math, time
+from functools import partial
+from pathlib import Path
+
+import mlx.core as mx
+import mlx.nn as nn
+import mlx.optimizers as optim
+import numpy as np
+from mlx.utils import tree_flatten, tree_map
+
+from micro_qwen4.model import Config, Model, count_params, init_weights
+
+WIN = 512
+
+
+class Windows:
+    def __init__(self, data: Path, batch: int, seed: int):
+        self.w = np.memmap(data / "train.bin", dtype=np.uint16, mode="r").reshape(-1, WIN + 1)
+        self.used = np.fromfile(data / "train.used.bin", dtype=np.uint16)
+        self.batch, self.rng = batch, np.random.default_rng(seed)
+        self.order, self.i = self.rng.permutation(len(self.w)), 0
+
+    def next(self):
+        if self.i + self.batch > len(self.order):
+            self.order, self.i = self.rng.permutation(len(self.w)), 0
+        idx = np.sort(self.order[self.i: self.i + self.batch]); self.i += self.batch
+        w = np.asarray(self.w[idx]).astype(np.int32)
+        x, y = w[:, :WIN], w[:, 1:]
+        mask = (np.arange(WIN)[None] < (self.used[idx][:, None].astype(np.int64) - 1)).astype(np.float32)
+        return x, y, positions(x), mask
+
+
+def positions(x):
+    """Position of every token inside its story: 0 at each <|endoftext|> (id 0)."""
+    ar = np.arange(x.shape[1])[None]
+    start = np.maximum.accumulate(np.where(x == 0, ar, 0), axis=1)
+    return (ar - start).astype(np.int32)
+
+
+def load_valid(data: Path, n: int):
+    docs = [json.loads(l) for l in open(data / "valid.jsonl")][:n]
+    return sorted(docs, key=lambda d: len(d["ids"]))
+
+
+def evaluate(model, docs, batch=32):
+    """Whole held-out stories: bits per byte of the story (all its tokens and the closing <|endoftext|>), and the mean
+    loss at each position inside a story (nats)."""
+    tot, nbytes = 0.0, 0
+    pos_sum, pos_cnt = np.zeros(WIN), np.zeros(WIN)
+    for i in range(0, len(docs), batch):
+        part = docs[i: i + batch]
+        L = max(len(d["ids"]) for d in part)                    # ids = [EOT] + story; target adds a closing EOT
+        x = np.zeros((len(part), L), np.int32); y = np.zeros((len(part), L), np.int32); m = np.zeros((len(part), L), np.float32)
+        for k, d in enumerate(part):
+            ids = d["ids"]; n = len(ids)
+            x[k, :n] = ids; y[k, : n - 1] = ids[1:]; y[k, n - 1] = 0; m[k, :n] = 1
+            nbytes += d["bytes"]
+        p = positions(x)
+        p = np.where(m > 0, p, np.arange(L)[None])               # padding: any positions, it is masked out
+        logits = model(mx.array(x), mx.array(p))
+        ce = nn.losses.cross_entropy(logits.astype(mx.float32), mx.array(y), reduction="none")
+        ce = np.array(ce) * m
+        tot += ce.sum()
+        pos_sum[:L] += ce.sum(0); pos_cnt[:L] += m.sum(0)
+    pos_loss = (pos_sum / np.maximum(pos_cnt, 1))[pos_cnt > 0]
+    return {"bpb": float(tot / math.log(2) / nbytes), "loss_per_token": float(tot / pos_cnt.sum()),
+            "bytes_per_token": float(nbytes / pos_cnt.sum()), "pos_loss": [float(v) for v in pos_loss], "docs": len(docs)}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", type=Path, required=True)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="model Config field")
+    ap.add_argument("--tokens", type=float, default=100e6, help="tokens of the main run (window tokens, padding included)")
+    ap.add_argument("--batch", type=int, default=32, help="windows of 512 per step")
+    ap.add_argument("--lr", type=float, default=3e-3)
+    ap.add_argument("--warmup", type=int, default=300, help="steps")
+    ap.add_argument("--decay-frac", type=float, default=0.2)
+    ap.add_argument("--branches", default="", help="comma-separated token counts for decay branches")
+    ap.add_argument("--weight-decay", type=float, default=0.1)
+    ap.add_argument("--grad-clip", type=float, default=1.0)
+    ap.add_argument("--eval-every", type=float, default=10e6, help="tokens")
+    ap.add_argument("--eval-docs", type=int, default=1000, help="held-out stories during training")
+    ap.add_argument("--final-docs", type=int, default=5000, help="held-out stories at the end")
+    ap.add_argument("--seed", type=int, default=0)
+    a = ap.parse_args()
+    a.out.mkdir(parents=True, exist_ok=True)
+
+    cfg = Config()
+    for kv in a.set:
+        k, v = kv.split("=", 1)
+        cur = getattr(cfg, k)
+        setattr(cfg, k, json.loads(v) if not isinstance(cur, str) else v)
+    model = init_weights(Model(cfg), seed=a.seed)
+    nparams = count_params(model)
+    (a.out / "config.json").write_text(json.dumps({**cfg.to_dict(), "num_params": nparams, "layer_types": cfg.layer_types(),
+                                                     "vocab_size": cfg.vocab_size, "num_layers": cfg.num_layers}, indent=1))
+    (a.out / "recipe.json").write_text(json.dumps({k: str(v) if isinstance(v, Path) else v for k, v in vars(a).items()}, indent=1))
+
+    tok_per_step = a.batch * WIN
+    total = int(a.tokens // tok_per_step)
+    decay_steps = int(total * a.decay_frac)
+    branches = sorted(int(float(b) // tok_per_step) for b in a.branches.split(",") if b)
+
+    def lr_at(step, end=total, dsteps=decay_steps):
+        if step < a.warmup:
+            return a.lr * (step + 1) / a.warmup
+        return a.lr * min(1.0, (end - step) / max(dsteps, 1))
+
+    decay = lambda path, w: w.ndim >= 2 and "conv_weight" not in path
+    flat = dict(tree_flatten(model.parameters()))
+    opt = optim.MultiOptimizer([optim.AdamW(a.lr, betas=[0.9, 0.95], weight_decay=a.weight_decay),
+                                optim.AdamW(a.lr, betas=[0.9, 0.95], weight_decay=0.0)],
+                               [lambda path, w: decay(path, w)])
+
+    def loss_fn(model, x, y, p, m):
+        logits = model(x, p)
+        ce = nn.losses.cross_entropy(logits.astype(mx.float32), y, reduction="none")
+        return mx.sum(ce * m) / mx.maximum(mx.sum(m), 1.0) + model.aux_loss()
+
+    opt.init(model.trainable_parameters())
+    lg = nn.value_and_grad(model, loss_fn)
+    state = [model.state, opt.state]
+
+    @partial(mx.compile, inputs=state, outputs=state)
+    def train_step(x, y, p, m):
+        loss, grads = lg(model, x, y, p, m)
+        grads, gnorm = optim.clip_grad_norm(grads, a.grad_clip)
+        opt.update(model, grads)
+        return loss, gnorm
+
+    def set_lr(v):
+        for o in opt.optimizers:
+            o.learning_rate = v
+
+    data = Windows(a.data, a.batch, a.seed)
+    vdocs, fdocs = load_valid(a.data, a.eval_docs), load_valid(a.data, a.final_docs)
+    meta = json.loads((a.data / "meta.json").read_text())
+    status = {"data": str(a.data), "num_params": nparams, "hidden_size": cfg.hidden_size, "num_layers": cfg.num_layers,
+              "batch_size": a.batch, "seq_len": WIN, "peak_lr": a.lr, "total_steps": total, "total_tokens": total * tok_per_step,
+              "started_at": time.time(), "state": "running"}
+    ftrain, flog = open(a.out / "train.jsonl", "a"), open(a.out / "log.jsonl", "a")
+    best = None
+
+    def write_status(**kw):
+        status.update(kw, updated_at=time.time())
+        (a.out / "status.json").write_text(json.dumps(status))
+
+    def log_eval(step, tokens, label, ev):
+        nonlocal best
+        rec = {"step": step, "tokens": tokens, "val_bpb": ev["bpb"], "val_loss": ev["loss_per_token"], "kind": label}
+        flog.write(json.dumps(rec) + "\n"); flog.flush()
+        if label != "branch":
+            best = ev["bpb"] if best is None else min(best, ev["bpb"])
+        print(f"[eval {label}] step {step} tokens {tokens / 1e6:.1f}M bpb {ev['bpb']:.4f}", flush=True)
+
+    t0, seen, acc, acc_n = time.time(), 0, 0.0, 0
+    eval_every = int(a.eval_every // tok_per_step)
+    for step in range(total):
+        if step in branches:                       # decay branch on a copy, then continue the main run
+            # arrays are immutable: keeping references is a copy; the dicts are restored in place for mx.compile
+            keep_m = tree_map(lambda v: v, model.parameters())
+            keep_o = [tree_map(lambda v: v, o.state) for o in opt.optimizers]
+            dsteps = int(step * a.decay_frac)
+            for s in range(dsteps):
+                set_lr(a.lr * (dsteps - s) / dsteps)
+                x, y, p, m = data.next()
+                train_step(mx.array(x), mx.array(y), mx.array(p), mx.array(m))
+                mx.eval(state)
+            ev = evaluate(model, fdocs)
+            log_eval(step + dsteps, (step + dsteps) * tok_per_step, "branch", ev)
+            json.dump({"tokens": (step + dsteps) * tok_per_step, **ev}, open(a.out / f"eval_branch_{(step + dsteps) * tok_per_step // 1_000_000}M.json", "w"))
+            model.update(keep_m)
+            for o, k in zip(opt.optimizers, keep_o):
+                o.state.clear(); o.state.update(k)
+        set_lr(lr_at(step))
+        x, y, p, m = data.next()
+        loss, gnorm = train_step(mx.array(x), mx.array(y), mx.array(p), mx.array(m))
+        mx.eval(state, loss, gnorm)
+        seen += tok_per_step; acc += loss.item(); acc_n += 1
+        if (step + 1) % 50 == 0:
+            el = time.time() - t0; tps = seen / el
+            rec = {"step": step + 1, "tokens": (step + 1) * tok_per_step, "loss": acc / acc_n, "gnorm": gnorm.item(),
+                   "lr": lr_at(step), "tok_s": tps}
+            ftrain.write(json.dumps(rec) + "\n"); ftrain.flush()
+            write_status(step=step + 1, tokens=(step + 1) * tok_per_step, elapsed_s=el, tok_s=tps, loss=acc / acc_n,
+                         lr=lr_at(step), eta_s=(total - step - 1) * tok_per_step / tps, best_val_bpb=best)
+            acc = acc_n = 0
+        if (step + 1) % eval_every == 0 and step + 1 < total:
+            log_eval(step + 1, (step + 1) * tok_per_step, "main", evaluate(model, vdocs))
+    ev = evaluate(model, fdocs)
+    log_eval(total, total * tok_per_step, "final", ev)
+    (a.out / "eval.json").write_text(json.dumps({"tokens": total * tok_per_step, **ev}))
+    model.save_weights(str(a.out / "model.safetensors"))
+    write_status(state="done", step=total, tokens=total * tok_per_step, eta_s=0.0, best_val_bpb=best,
+                 elapsed_s=time.time() - t0)
+    print(f"done in {(time.time() - t0) / 60:.1f} min, final bpb {ev['bpb']:.4f}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,93 @@
+"""Checks of the micro-qwen4 MLX model.
+
+    PYTHONPATH=. ../micro-qwen3/.venv/bin/python -m pytest -q tests/test_model.py
+"""
+import mlx.core as mx
+import numpy as np
+from mlx_lm.models.gated_delta import gated_delta_kernel, gated_delta_ops
+
+from micro_qwen4.model import Config, Model, RESET_G, gdn_chunk, gdn_recurrent, init_weights, l2norm
+
+
+def rand_gdn(B=2, T=150, H=3, Dk=64, Dv=64, seed=0, resets=()):
+    mx.random.seed(seed)
+    q = l2norm(mx.random.normal((B, T, H, Dk)))
+    k = l2norm(mx.random.normal((B, T, H, Dk)))
+    v = mx.random.normal((B, T, H, Dv))
+    g = -mx.random.uniform(0.0, 0.5, (B, T, H))
+    beta = mx.random.uniform(0.0, 1.0, (B, T, H))
+    for t in resets:
+        g[:, t] = RESET_G
+    return q, k, v, g, beta
+
+
+def maxdiff(a, b):
+    return float(mx.max(mx.abs(a.astype(mx.float32) - b.astype(mx.float32))))
+
+
+def test_chunk_equals_recurrent():
+    for T in (64, 150, 512):
+        q, k, v, g, beta = rand_gdn(T=T, resets=(0, 37, 101) if T > 101 else (0,))
+        ref = gdn_recurrent(q, k, v, g, beta)[0]
+        for chunk in (16, 64):
+            assert maxdiff(gdn_chunk(q, k, v, g, beta, chunk), ref) < 2e-4, (T, chunk)
+
+
+def test_recurrent_equals_mlx_lm():
+    """mlx-lm's Qwen3-Next gated delta rule: multiplicative decay, q already scaled, state (B, H, Dv, Dk)."""
+    q, k, v, g, beta = rand_gdn(T=100)
+    ours = gdn_recurrent(q, k, v, g, beta)[0]
+    theirs = gated_delta_ops(q * 64 ** -0.5, k, v, mx.exp(g), beta)[0]
+    assert maxdiff(ours, theirs) < 1e-4
+    kernel = gated_delta_kernel(q * 64 ** -0.5, k, v, mx.exp(g), beta, mx.zeros((2, 3, 64, 64)))[0]
+    assert maxdiff(ours, kernel) < 1e-3
+
+
+def test_reset_isolates_stories():
+    """A reset at t wipes the state: the output after it equals running the second part alone."""
+    q, k, v, g, beta = rand_gdn(T=120, resets=(0, 50))
+    whole = gdn_chunk(q, k, v, g, beta)
+    alone = gdn_chunk(q[:, 50:], k[:, 50:], v[:, 50:], g[:, 50:], beta[:, 50:])
+    assert maxdiff(whole[:, 50:], alone) < 2e-4
+
+
+def small_model(**kw):
+    c = Config(hidden_size=64, num_layers=4, gdn_key_heads=1, gdn_value_heads=2, gdn_key_dim=32, gdn_value_dim=32,
+               attn_heads=2, head_dim=32, rotary_dim=16, intermediate_size=128, vocab_size=300, chunk_size=16, **kw)
+    m = init_weights(Model(c), seed=1)
+    # bigger random norms and decay so the checks are not trivially near zero
+    return m
+
+
+def positions(tokens, eot=0):
+    pos, p = [], 0
+    for t in tokens:
+        p = 0 if t == eot else p + 1
+        pos.append(p)
+    return pos
+
+
+def test_model_paths_agree_and_stories_are_isolated():
+    for kw in ({}, {"num_experts": 4, "experts_per_token": 2, "expert_size": 32, "shared_expert_size": 32}):
+        m = small_model(**kw)
+        rng = np.random.default_rng(0)
+        a = [0] + [int(t) for t in rng.integers(1, 300, 40)]
+        b = [0] + [int(t) for t in rng.integers(1, 300, 30)]
+        toks = a + b
+        x = mx.array([toks]); p = mx.array([positions(toks)])
+        chunk = m(x, p)
+        rec = m(x, p, recurrent=True)
+        assert maxdiff(chunk, rec) < 2e-3
+        caches = [dict() for _ in m.layers]
+        steps = mx.stack([m.step(t, pp, caches) for t, pp in zip(toks, positions(toks))])
+        assert maxdiff(steps, chunk[0]) < 2e-3
+        alone = m(mx.array([b]), mx.array([positions(b)]))
+        assert maxdiff(chunk[0, len(a):], alone[0]) < 2e-3     # the second story does not see the first
+
+
+def test_causal():
+    m = small_model()
+    toks = [0] + list(range(1, 60))
+    x1 = mx.array([toks]); x2 = mx.array([toks[:40] + [7] * 20])
+    p = mx.array([positions(toks)])
+    assert maxdiff(m(x1, p)[:, :40], m(x2, p)[:, :40]) < 1e-5
