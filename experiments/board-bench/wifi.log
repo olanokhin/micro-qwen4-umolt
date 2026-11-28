@@ -1,0 +1,28 @@
+# P2: internal memory of the full web firmware (micro-qwen3 3x112 model, KV int8 in SRAM), test copy in
+# experiments/board-bench/wifi (same as micro-qwen3-esp32/firmware, plus the P1 send-mode cycle; its buffers in PSRAM).
+# Console order: /seed 35 + /words cat moon cake (160 tokens), Wi-Fi access point up, no client. 2026-11-28.
+######## data cache 64 KB (as micro-qwen3 today); static DIRAM 120.2 KB
+[memory before the model] internal free 269 KB (largest block 224 KB), PSRAM 4093 KB
+[memory after the model] internal free 64 KB (largest block 21 KB), PSRAM 3962 KB
+[memory after Wi-Fi] internal free 14 KB (largest block 9 KB), PSRAM 3927 KB
+benchmark: 64 tokens, 86.8 tok/s
+console order: 160 tokens, 75.0 tok/s; 160 tokens, 74.5 tok/s
+######## data cache 32 KB; static DIRAM 120.2 KB
+[memory before the model] internal free 301 KB (largest block 224 KB), PSRAM 4093 KB
+[memory after the model] internal free 96 KB (largest block 31 KB), PSRAM 3962 KB
+[memory after Wi-Fi] internal free 45 KB (largest block 28 KB), PSRAM 3927 KB
+benchmark: 64 tokens, 86.8 tok/s
+console order: 160 tokens, 74.5 tok/s; 160 tokens, 74.6 tok/s
+######## data cache 32 KB + Wi-Fi code in flash (ESP_WIFI_IRAM_OPT=n, ESP_WIFI_RX_IRAM_OPT=n); static DIRAM 103.4 KB
+(first try: the board dropped off USB; the hub cables turned out to be charge-only, measured after a cable swap)
+[memory before the model] internal free 317 KB (largest block 240 KB), PSRAM 4093 KB
+[memory after the model] internal free 112 KB (largest block 36 KB), PSRAM 3962 KB
+[memory after Wi-Fi] internal free 62 KB (largest block 31 KB), PSRAM 3927 KB
+benchmark: 64 tokens, 86.9 tok/s
+console order: 160 tokens, 74.1 tok/s; 160 tokens, 74.1 tok/s
+
+# Summary: cache 32 KB +31 KB at no cost; Wi-Fi code in flash +17 KB more for -0.5% with Wi-Fi idle (under page
+# traffic the journal measured 67 -> 64 tok/s, so it fits the "send rarely or at the end" mode).
+# Wi-Fi + web server cost: ~65 KB static + ~50 KB at start = ~115 KB of internal SRAM.
+# P1 (send modes from a phone) dropped by the user's decision: the page is ~10% slower than the console
+# (journal: one event per token 67 vs 74 tok/s; 50 ms batches 72). The P1 cycle stays in this test copy.

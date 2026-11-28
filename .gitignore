@@ -18,3 +18,7 @@ experiments/board-bench/membench/sdkconfig.dc16
 experiments/board-bench/membench/sdkconfig.dc32
 build-*/
 dependencies.lock
+experiments/board-bench/wifi/sdkconfig
+experiments/board-bench/wifi/sdkconfig.dc64
+experiments/board-bench/wifi/sdkconfig.dc32
+experiments/board-bench/wifi/sdkconfig.dc32-noiram
