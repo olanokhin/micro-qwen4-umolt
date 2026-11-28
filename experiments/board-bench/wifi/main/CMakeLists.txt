@@ -14,6 +14,9 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE MQ_ESP32=1 MQ_PIE=1)
 # of starting its own access point. .env holds two lines: WIFI_SSID=... and WIFI_PASS=... (see .env.example).
 # The values end up inside the firmware image, so a build made with .env must not be published.
 set(MQ_ENV ${CMAKE_CURRENT_SOURCE_DIR}/../.env)
+if(DEFINED ENV{MQ_ENV_FILE})            # another file, for build checks with made-up values
+    set(MQ_ENV $ENV{MQ_ENV_FILE})
+endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MQ_ENV})
 if(EXISTS ${MQ_ENV})
     foreach(KEY WIFI_SSID WIFI_PASS)

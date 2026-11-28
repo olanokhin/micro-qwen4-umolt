@@ -40,3 +40,8 @@ CONFIG_ESP_WIFI_MGMT_SBUF_NUM=12
 # use, and the board wrote 64 tok/s on the page instead of 67 (measured)
 # at most 2 people at once (one writes, one waits): 3 sockets for the web server itself + 4 (httpd max_open_sockets)
 CONFIG_LWIP_MAX_SOCKETS=7
+# mDNS (station builds only): its task and buffers in PSRAM, its task on core 0 with Wi-Fi
+CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM=y
+CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y
+CONFIG_MDNS_TASK_AFFINITY_CPU0=y
+CONFIG_MDNS_MAX_SERVICES=2

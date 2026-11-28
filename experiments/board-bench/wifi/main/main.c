@@ -27,6 +27,9 @@
 #include "freertos/task.h"
 #include "microqwen.h"
 #include "nvs_flash.h"
+#ifdef MQ_STA_SSID
+#include "mdns.h"
+#endif
 
 #define AP_SSID "micro-qwen3"
 #define AP_PASS "microqwen"
@@ -350,7 +353,7 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
         esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = data;
-        printf("\nWi-Fi: joined \"%s\" -> open http://" IPSTR "\n", MQ_STA_SSID, IP2STR(&e->ip_info.ip));
+        printf("\nWi-Fi: joined \"%s\" -> open http://" IPSTR " or http://micro-qwen.local\n", MQ_STA_SSID, IP2STR(&e->ip_info.ip));
     }
 }
 #endif
@@ -372,6 +375,13 @@ static void start_web(void) {
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta));
     ESP_ERROR_CHECK(esp_wifi_start());
     esp_wifi_set_ps(WIFI_PS_NONE);   // no modem sleep: steadier timing for the speed tests
+    size_t before_mdns = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    if (mdns_init() == ESP_OK) {       // the page by name: http://micro-qwen.local
+        mdns_hostname_set("micro-qwen");
+        mdns_instance_name_set("micro-qwen board");
+        mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
+    }
+    printf("[memory] mDNS took %d bytes of internal SRAM\n", (int)(before_mdns - heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
 #else
     esp_netif_create_default_wifi_ap();
     ESP_ERROR_CHECK(esp_wifi_init(&wcfg));

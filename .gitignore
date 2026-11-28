@@ -24,3 +24,4 @@ experiments/board-bench/wifi/sdkconfig.dc32
 experiments/board-bench/wifi/sdkconfig.dc32-noiram
 # Wi-Fi credentials for lab firmware builds
 .env
+managed_components/
