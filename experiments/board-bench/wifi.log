@@ -26,3 +26,13 @@ console order: 160 tokens, 74.1 tok/s; 160 tokens, 74.1 tok/s
 # Wi-Fi + web server cost: ~65 KB static + ~50 KB at start = ~115 KB of internal SRAM.
 # P1 (send modes from a phone) dropped by the user's decision: the page is ~10% slower than the console
 # (journal: one event per token 67 vs 74 tok/s; 50 ms batches 72). The P1 cycle stays in this test copy.
+
+######## station mode from .env (joins the home router, no own access point), data cache 32 KB, mDNS
+[memory before the model] internal free 299 KB (largest block 220 KB), PSRAM 4093 KB
+[memory after the model] internal free 94 KB (largest block 31 KB), PSRAM 3962 KB
+[memory] mDNS took 4968 bytes of internal SRAM
+[memory after Wi-Fi] internal free 42 KB (largest block 30 KB), PSRAM 3927 KB
+benchmark: 64 tokens, 85.8 tok/s
+# Station + mDNS cost 3 KB more than the access point (42 KB free after Wi-Fi against 45): mDNS 2.4 KB static
+# + 5 KB at run time, the station itself a little less than the access point. The Mac reaches the board by
+# address and as http://micro-qwen.local (dns-sd resolves it; /api/info answers).
