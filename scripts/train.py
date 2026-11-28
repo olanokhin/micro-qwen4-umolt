@@ -211,7 +211,8 @@ def main():
                    "lr": lr_at(step), "tok_s": tps}
             ftrain.write(json.dumps(rec) + "\n"); ftrain.flush()
             write_status(step=step + 1, tokens=(step + 1) * tok_per_step, elapsed_s=el, tok_s=tps, loss=acc / acc_n,
-                         lr=lr_at(step), eta_s=(total - step - 1) * tok_per_step / tps, best_val_bpb=best)
+                         lr=lr_at(step), eta_s=(total - step - 1) * tok_per_step / tps, best_val_bpb=best,
+                         gnorm=gnorm.item(), peak_mem_mb=mx.get_peak_memory() / 2**20)
             acc = acc_n = 0
         if (step + 1) % eval_every == 0 and step + 1 < total:
             log_eval(step + 1, (step + 1) * tok_per_step, "main", evaluate(model, vdocs))
