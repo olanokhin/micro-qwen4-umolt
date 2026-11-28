@@ -2,7 +2,8 @@
 # Learning-rate sweep on the 5x192 base: 50M tokens each, one seed, one run at a time (never two at once: RAM).
 cd "$(dirname "$0")/.."
 PY=${PY:-python}
-for LR in 3e-3 1e-3 5e-3 2e-3 8e-3; do
+LRS=(${@:-3e-3 1e-3 5e-3})   # adaptive: start with a bracket, add points where the result points
+for LR in ${=LRS}; do
   OUT=runs/lr-5x192-$LR
   [ -f $OUT/eval.json ] && continue
   echo "=== $OUT $(date +%H:%M)"
