@@ -99,6 +99,8 @@ def main():
     ap.add_argument("--eval-docs", type=int, default=1000, help="held-out stories during training")
     ap.add_argument("--final-docs", type=int, default=5000, help="held-out stories at the end")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--dtype", choices=["float32", "bfloat16"], default="bfloat16",
+                    help="forward/backward precision; master weights and AdamW are always fp32")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
 
@@ -129,14 +131,23 @@ def main():
                                 optim.AdamW(a.lr, betas=[0.9, 0.95], weight_decay=0.0)],
                                [lambda path, w: decay(path, w)])
 
-    def loss_fn(model, x, y, p, m):
-        logits = model(x, p)
+    # Mixed precision: master weights and AdamW stay in fp32 (`model`); forward and backward run through `compute`,
+    # a copy whose matrices are cast to --dtype. Vectors (norms, the GDN decay A_log / dt_bias) stay fp32, and the GDN
+    # recurrence itself is computed in fp32 inside the model. The gradient comes back through astype in fp32.
+    cdt = getattr(mx, a.dtype)
+    compute = Model(cfg)
+    cast = lambda v: v.astype(cdt) if v.ndim >= 2 else v
+
+    def loss_fn(params, x, y, p, m):
+        compute.update(tree_map(cast, params))
+        logits = compute(x, p)
         ce = nn.losses.cross_entropy(logits.astype(mx.float32), y, reduction="none")
-        return mx.sum(ce * m) / mx.maximum(mx.sum(m), 1.0) + model.aux_loss()
+        return mx.sum(ce * m) / mx.maximum(mx.sum(m), 1.0) + compute.aux_loss()
 
     opt.init(model.trainable_parameters())
-    lg = nn.value_and_grad(model, loss_fn)
-    state = [model.state, opt.state]
+    vg = mx.value_and_grad(loss_fn)
+    lg = lambda model, x, y, p, m: vg(model.trainable_parameters(), x, y, p, m)
+    state = [model.state, opt.state, compute.state]
 
     @partial(mx.compile, inputs=state, outputs=state)
     def train_step(x, y, p, m):
@@ -153,7 +164,7 @@ def main():
     vdocs, fdocs = load_valid(a.data, a.eval_docs), load_valid(a.data, a.final_docs)
     meta = json.loads((a.data / "meta.json").read_text())
     status = {"data": str(a.data), "num_params": nparams, "hidden_size": cfg.hidden_size, "num_layers": cfg.num_layers,
-              "batch_size": a.batch, "seq_len": WIN, "peak_lr": a.lr, "total_steps": total, "total_tokens": total * tok_per_step,
+              "batch_size": a.batch, "seq_len": WIN, "peak_lr": a.lr, "dtype": a.dtype, "total_steps": total, "total_tokens": total * tok_per_step,
               "started_at": time.time(), "state": "running"}
     ftrain, flog = open(a.out / "train.jsonl", "a"), open(a.out / "log.jsonl", "a")
     best = None

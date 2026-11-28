@@ -71,7 +71,7 @@ class RMSNorm(nn.Module):
         self.eps = eps
 
     def __call__(self, x):
-        return mx.fast.rms_norm(x, 1.0 + self.weight, self.eps)
+        return mx.fast.rms_norm(x, (1.0 + self.weight).astype(x.dtype), self.eps)
 
 
 class GatedRMSNorm(nn.Module):
@@ -83,7 +83,7 @@ class GatedRMSNorm(nn.Module):
         self.eps = eps
 
     def __call__(self, x, gate):
-        return mx.fast.rms_norm(x, self.weight, self.eps) * mx.sigmoid(gate.astype(mx.float32)).astype(x.dtype)
+        return mx.fast.rms_norm(x, self.weight.astype(x.dtype), self.eps) * mx.sigmoid(gate.astype(mx.float32)).astype(x.dtype)
 
 
 def l2norm(x, eps=1e-6):
