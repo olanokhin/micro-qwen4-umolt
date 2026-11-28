@@ -347,7 +347,10 @@ static esp_err_t h_generate(httpd_req_t *req) {
 
 #ifdef MQ_STA_SSID
 // Station mode (lab builds with .env): join the home network, reconnect when dropped, print the address once we have it.
+static esp_netif_t *sta_netif;
 static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
+    // an IPv6 link-local address too: without it the Mac waits 5 s for an IPv6 answer to micro-qwen.local
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) { esp_netif_create_ip6_linklocal(sta_netif); return; }
     if (base == WIFI_EVENT && (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED)) {
         if (id == WIFI_EVENT_STA_DISCONNECTED) printf("Wi-Fi: not connected to \"%s\", retrying\n", MQ_STA_SSID);
         esp_wifi_connect();
@@ -364,7 +367,7 @@ static void start_web(void) {
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     wifi_init_config_t wcfg = WIFI_INIT_CONFIG_DEFAULT();
 #ifdef MQ_STA_SSID
-    esp_netif_create_default_wifi_sta();
+    sta_netif = esp_netif_create_default_wifi_sta();
     ESP_ERROR_CHECK(esp_wifi_init(&wcfg));
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL));

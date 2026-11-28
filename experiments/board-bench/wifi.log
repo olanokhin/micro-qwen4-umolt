@@ -36,3 +36,15 @@ benchmark: 64 tokens, 85.8 tok/s
 # Station + mDNS cost 3 KB more than the access point (42 KB free after Wi-Fi against 45): mDNS 2.4 KB static
 # + 5 KB at run time, the station itself a little less than the access point. The Mac reaches the board by
 # address and as http://micro-qwen.local (dns-sd resolves it; /api/info answers).
+
+# P1 from the Mac over the home network (station firmware above), 2026-11-28. The same fixed order every time
+# (cat moon cake, seed 35, 160 tokens, identical text), the firmware cycles the send interval. tok/s from the board.
+send every   50 ms: 73.1, 73.4 tok/s   (41 events per story)
+send every  250 ms: 73.9, 74.0 tok/s   (10 events)
+send every 1000 ms: 74.6, 74.5 tok/s   (3 events)
+whole story at end: 74.4, 74.4 tok/s   (1 event)
+console, no client: 74.5 tok/s
+# The page costs 1.5% at 50 ms batches, 0.7% at 250 ms, nothing at 1 s or at the end: the old "page ~10% slower"
+# (one event per token, journal) no longer holds with batches. Not worth giving up the stream for.
+# The first run showed a 5 s wait before the first text: macOS waited for an IPv6 answer to micro-qwen.local
+# (by IP address 0.02 s). Fixed with an IPv6 link-local address on the station: lookup 0.01 s.
