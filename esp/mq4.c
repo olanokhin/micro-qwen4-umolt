@@ -8,6 +8,7 @@
 uint64_t mq4_prof_us[MQ4P_N];
 uint64_t (*mq4_now_us)(void) = NULL;
 int mq4_pie = 1;
+int mq4_pie_rows = 1;
 
 static void *heap_a16(size_t n) {
     void *p = NULL;
@@ -73,12 +74,37 @@ static int32_t dot_u4row(const uint8_t *w, const int8_t *x, int groups) {
     return acc;
 }
 
+// ---- int16 · int16 (PIE: 8 products per instruction into the 40-bit ACCX). Returned as float: the sum can pass
+// 2^31 (64 products of up to 2^29), so ACCX is read shifted right by 4 and scaled back. Needs 16-aligned, n % 8 == 0.
+static float dot_s16(const int16_t *a, const int16_t *b, int n) {
+#if defined(MQ_PIE)
+    if (mq4_pie && ((((uintptr_t)a) | ((uintptr_t)b)) & 15) == 0 && (n & 7) == 0) {
+        int32_t r;
+        __asm__ volatile("ee.zero.accx" ::: "memory");
+        for (int i = 0; i < n; i += 8)
+            __asm__ volatile("ee.vld.128.ip q0, %0, 16\n\t"
+                             "ee.vld.128.ip q1, %1, 16\n\t"
+                             "ee.vmulas.s16.accx q0, q1"
+                             : "+r"(a), "+r"(b)::"memory");
+        __asm__ volatile("movi a8, 4\n\tee.srs.accx %0, a8, 0" : "=r"(r)::"a8");
+        return (float)r * 16.0f;
+    }
+#endif
+    int64_t acc = 0;                                     // the same as ACCX read out: >> 4 (floor), saturated
+    for (int i = 0; i < n; i++) acc += (int32_t)a[i] * b[i];
+    acc >>= 4;
+    if (acc > INT32_MAX) acc = INT32_MAX;
+    if (acc < INT32_MIN) acc = INT32_MIN;
+    return (float)(int32_t)acc * 16.0f;
+}
+
+static inline int32_t fround(float x);
 static float quant_s8(int8_t *q, const float *x, int n) {
     float amax = 0;
     for (int i = 0; i < n; i++) { float a = fabsf(x[i]); if (a > amax) amax = a; }
     float s = amax / 127.0f + 1e-12f, inv = 1.0f / s;
     for (int i = 0; i < n; i++) {
-        float t = roundf(x[i] * inv);
+        int32_t t = fround(x[i] * inv);
         q[i] = (int8_t)(t > 127 ? 127 : t < -127 ? -127 : t);
     }
     return s;
@@ -108,8 +134,32 @@ static void rmsnorm(float *o, const float *x, const float *w, int n, float eps) 
     float r = 1.0f / sqrtf(ss / n + eps);
     for (int i = 0; i < n; i++) o[i] = x[i] * r * w[i];
 }
-static inline float sigm(float x) { return 1.0f / (1.0f + expf(-x)); }
-static inline float silu(float x) { return x / (1.0f + expf(-x)); }
+// Fast math for the board, where expf costs ~1060 ns, a float division ~320 and lrintf ~350 (measured): the FPU has
+// no divider and libm is generic. fround: nearest integer (halves away from zero). fexp: 2^n · 2^f with n the nearest
+// integer to x·log2 e and a degree-6 polynomial for 2^f on [-0.5, 0.5] (Cephes exp2f, relative error ~2e-7).
+// frecip (y > 0): bit trick start (~12%) and three Newton steps (~1e-7).
+static inline int32_t fround(float x) { return (int32_t)(x >= 0 ? x + 0.5f : x - 0.5f); }
+static inline float fexp(float x) {
+    if (x < -87.0f) return 0.0f;
+    if (x > 88.0f) x = 88.0f;
+    float t = x * 1.44269504f;
+    int32_t n = fround(t);
+    float f = t - (float)n;
+    float p = 1.535336188e-4f;
+    p = p * f + 1.339887440e-3f; p = p * f + 9.618437357e-3f; p = p * f + 5.550332471e-2f;
+    p = p * f + 2.402264791e-1f; p = p * f + 6.931472028e-1f; p = p * f + 1.0f;
+    union { uint32_t u; float f; } b = { (uint32_t)(n + 127) << 23 };
+    return p * b.f;
+}
+static inline float frecip(float y) {
+    union { float f; uint32_t u; } b = { y };
+    b.u = 0x7EF311C3u - b.u;
+    float r = b.f;
+    r = r * (2.0f - y * r); r = r * (2.0f - y * r); r = r * (2.0f - y * r);
+    return r;
+}
+static inline float sigm(float x) { return frecip(1.0f + fexp(-x)); }
+static inline float silu(float x) { return x * frecip(1.0f + fexp(-x)); }
 static inline float softplus(float x) { return x > 20.0f ? x : log1pf(expf(x)); }
 static void l2norm(float *x, int n) {
     float ss = 0;
@@ -151,8 +201,9 @@ int mq4_init(MQ4Model *m, int state_fmt) {
     m->gdn_out = work_alloc((size_t)c->nv * c->dv * 4); m->kv = work_alloc(c->dv * 4); m->delta = work_alloc(c->dv * 4);
     m->scores = work_alloc((size_t)(c->max_pos + 16) * 4);
     m->xq = work_alloc(wide + 32); m->qq = work_alloc(c->hd); m->wq = work_alloc(c->max_pos + 16);
+    m->k16 = work_alloc(c->dk * 2); m->q16 = work_alloc(c->dk * 2);
     if (!m->x || !m->xn || !m->y || !m->hb || !m->logits || !m->qkv || !m->att || !m->gdn_out || !m->kv ||
-        !m->delta || !m->scores || !m->xq || !m->qq || !m->wq) return -1;
+        !m->delta || !m->scores || !m->xq || !m->qq || !m->wq || !m->k16 || !m->q16) return -1;
     g_fast = g_slow = 0;
     for (int l = 0; l < c->layers; l++) {
         MQ4Layer *L = &m->L[l];
@@ -163,7 +214,7 @@ int mq4_init(MQ4Model *m, int state_fmt) {
             L->vs = state_alloc((size_t)c->max_pos * c->kv_heads * 4);
             if (!L->kq || !L->vT || !L->ks || !L->vs) return -2;
         } else {
-            size_t n = (size_t)c->nv * c->dk * c->dv * (state_fmt == MQ4_STATE_I16 ? 2 : 4);
+            size_t n = (size_t)c->nv * c->dk * c->dv * (state_fmt == MQ4_STATE_F32 ? 4 : 2);
             L->S = state_alloc(n);
             L->conv_hist = state_alloc((size_t)(c->conv_k - 1) * C * 4);
             L->S_scale = state_alloc(c->nv * 4); L->S_max = state_alloc(c->nv * 4);
@@ -183,7 +234,7 @@ void mq4_reset(MQ4Model *m) {
         if (c->full[l]) {
             memset(L->vT, 0, (size_t)c->max_pos * c->kv_heads * c->hd);   // the attention tail reads zeros past pos
         } else {
-            memset(L->S, 0, (size_t)c->nv * c->dk * c->dv * (m->state_fmt == MQ4_STATE_I16 ? 2 : 4));
+            memset(L->S, 0, (size_t)c->nv * c->dk * c->dv * (m->state_fmt == MQ4_STATE_F32 ? 4 : 2));
             memset(L->conv_hist, 0, (size_t)(c->conv_k - 1) * C * 4);
             for (int h = 0; h < c->nv; h++) { L->S_scale[h] = 1.0f; L->S_max[h] = 0; }
         }
@@ -239,6 +290,113 @@ static void delta_i16(int16_t *S, float *sp, int32_t *mp, const float *q, const 
     *sp = ns; *mp = nm;
 }
 
+// Q16 update of all rows of one head and the read-out: R_j ← (A·R_j + E_j·k̂ + 2^13) >> 14 (saturated to int16),
+// out_j = (R_j·q̂)·oscale. Returns max |R| after the update.
+// PIE: per 8 lanes, QACC ← 8192 (ldqa: the shift of srcmb floors, measured on the board, so this rounds to
+// nearest), += R·A, += k̂·E (40-bit lanes), srcmb >> 14 saturates to int16; ACCX += R'·q̂ for the read-out;
+// running max and min of R' in q4, q5. Bit-exact with the C loop below.
+#if defined(MQ_PIE)
+static const int16_t RND14[8] __attribute__((aligned(16))) = {8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192};
+#endif
+static int32_t gdn_rows_q16(int16_t *R, const int16_t *kh, const float *delta, float ef, int16_t A, int dk, int dv,
+                            const int16_t *qh, float *out, float oscale) {
+#if defined(MQ_PIE)
+    if (mq4_pie && mq4_pie_rows && ((((uintptr_t)R) | ((uintptr_t)kh) | ((uintptr_t)qh)) & 15) == 0 && (dk & 7) == 0) {
+        static int16_t mx[8] __attribute__((aligned(16))), mn[8] __attribute__((aligned(16)));
+        static int16_t ae[2] __attribute__((aligned(4)));
+        __asm__ volatile("ee.zero.q q4\n\tee.zero.q q5" ::: "memory");
+        for (int j = 0; j < dv; j++) {
+            int16_t *r = R + (size_t)j * dk;
+            const int16_t *kp = kh, *qp = qh, *rnd = RND14;
+            int32_t E = fround(delta[j] * ef);
+            ae[0] = A; ae[1] = (int16_t)(E > 32767 ? 32767 : E < -32767 ? -32767 : E);
+            const int16_t *pa = &ae[0], *pe = &ae[1];
+            __asm__ volatile("ee.vldbc.16 q6, %0\n\tee.vldbc.16 q7, %1\n\tee.zero.accx" : : "r"(pa), "r"(pe) : "memory");
+            for (int i = 0; i < dk; i += 8)
+                __asm__ volatile("movi a8, 14\n\t"
+                                 "ee.ldqa.s16.128.ip %[rnd], 0\n\t"
+                                 "ee.vld.128.ip q0, %[r], 0\n\t"
+                                 "ee.vld.128.ip q1, %[k], 16\n\t"
+                                 "ee.vld.128.ip q3, %[q], 16\n\t"
+                                 "ee.vmulas.s16.qacc q0, q6\n\t"
+                                 "ee.vmulas.s16.qacc q1, q7\n\t"
+                                 "ee.srcmb.s16.qacc q2, a8, 0\n\t"
+                                 "ee.vst.128.ip q2, %[r], 16\n\t"
+                                 "ee.vmax.s16 q4, q4, q2\n\t"
+                                 "ee.vmin.s16 q5, q5, q2\n\t"
+                                 "ee.vmulas.s16.accx q2, q3"
+                                 : [rnd] "+r"(rnd), [r] "+r"(r), [k] "+r"(kp), [q] "+r"(qp) : : "a8", "memory");
+            int32_t acc;
+            __asm__ volatile("movi a8, 4\n\tee.srs.accx %0, a8, 0" : "=r"(acc) : : "a8");
+            out[j] = (float)acc * 16.0f * oscale;
+        }
+        int16_t *px = mx, *pn = mn;
+        __asm__ volatile("ee.vst.128.ip q4, %0, 0\n\tee.vst.128.ip q5, %1, 0" : "+r"(px), "+r"(pn) : : "memory");
+        int32_t nm = 0;
+        for (int i = 0; i < 8; i++) {
+            int32_t a = mx[i], b = -(int32_t)mn[i];
+            if (a > nm) nm = a;
+            if (b > nm) nm = b;
+        }
+        return nm;
+    }
+#endif
+    int32_t nm = 0;
+    for (int j = 0; j < dv; j++) {
+        int16_t *r = R + (size_t)j * dk;
+        int32_t E = fround(delta[j] * ef);
+        E = E > 32767 ? 32767 : E < -32767 ? -32767 : E;
+        for (int i = 0; i < dk; i++) {
+            int32_t t = (r[i] * (int32_t)A + kh[i] * E + 8192) >> 14;
+            t = t > 32767 ? 32767 : t < -32768 ? -32768 : t;
+            r[i] = (int16_t)t;
+            int32_t at = t < 0 ? -t : t;
+            nm = at > nm ? at : nm;
+        }
+        out[j] = dot_s16(r, qh, dk) * oscale;
+    }
+    return nm;
+}
+
+// Q16: int16 state transposed, R[j][i] = Ŝ[i][j] (row j = one value dim, length dk), S = s·Ŝ per head.
+// Per row: kv_j = R_j·k (PIE dot), δ_j = (v_j − a·kv_j)·β, R_j ← (A·R_j + E_j·k̂ + 2^13) >> 14 in integers, out_j = R_j·q.
+// k and q go to int16 relative to their max (k̂ = 16384·k/max|k|, clamped to 16383). New scale s' from the bound
+// a·s·max|Ŝ| + max|k|·max|δ| (no overflow), but never below a·s/1.9999, so A = 16384·a·s/s' fits int16 (≤ 32767);
+// a state far below its scale regains the range by doubling each step. E_j = δ_j·max|k|/s' ≤ 32767 by the bound.
+// The update is written as the PIE kernel computes it (int16 lanes, 40-bit accumulators, shift 14), so the C and
+// the PIE paths agree to the bit when the PIE shift rounds the same way.
+static void delta_q16(int16_t *R, float *sp, int32_t *mp, const float *q, const float *k, const float *v, float a,
+                      float beta, float *out, int16_t *kh, int16_t *qh, float *delta, int dk, int dv) {
+    float s = *sp, as = a * s, kmax = 0, qmax = 0;
+    for (int i = 0; i < dk; i++) {
+        float ak = fabsf(k[i]), aq = fabsf(q[i]);
+        if (ak > kmax) kmax = ak;
+        if (aq > qmax) qmax = aq;
+    }
+    float ki = kmax > 0 ? 16384.0f / kmax : 0, qi = qmax > 0 ? 16384.0f / qmax : 0;
+    for (int i = 0; i < dk; i++) {
+        int32_t a1 = fround(k[i] * ki), a2 = fround(q[i] * qi);
+        kh[i] = (int16_t)(a1 > 16383 ? 16383 : a1 < -16383 ? -16383 : a1);
+        qh[i] = (int16_t)(a2 > 16383 ? 16383 : a2 < -16383 ? -16383 : a2);
+    }
+    float kscale = s * kmax / 16384.0f, dmax = 0;
+    for (int j = 0; j < dv; j++) {
+        float kv = dot_s16(R + (size_t)j * dk, kh, dk) * kscale;
+        float d = (v[j] - a * kv) * beta;
+        delta[j] = d;
+        if (fabsf(d) > dmax) dmax = fabsf(d);
+    }
+    float bound = as * (float)*mp + kmax * dmax;
+    float ns = bound / 32767.0f;
+    if (ns < as * (1.0f / 1.9999f)) ns = as * (1.0f / 1.9999f);
+    if (!(ns > 1e-30f)) ns = 1.0f;                       // empty state and no update
+    int32_t A = fround(as / ns * 16384.0f);
+    if (A > 32767) A = 32767;
+    float ef = kmax / ns, oscale = ns * qmax / 16384.0f;
+    int32_t nm = gdn_rows_q16(R, kh, delta, ef, (int16_t)A, dk, dv, qh, out, oscale);
+    *sp = ns; *mp = nm;
+}
+
 static void gdn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t) {
     MQ4Config *c = &m->c;
     int kd = c->nk * c->dk, vd = c->nv * c->dv, C = 2 * kd + vd, K = c->conv_k;
@@ -268,7 +426,10 @@ static void gdn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t) {
         const float *qh = q + (hv / rep) * c->dk, *kh = k + (hv / rep) * c->dk;
         float *o = m->gdn_out + hv * c->dv;
         size_t off = (size_t)hv * c->dk * c->dv;
-        if (m->state_fmt == MQ4_STATE_I16)
+        if (m->state_fmt == MQ4_STATE_Q16)
+            delta_q16((int16_t *)L->S + off, &L->S_scale[hv], &L->S_max[hv], qh, kh, v + hv * c->dv, a, beta, o,
+                      m->k16, m->q16, m->delta, c->dk, c->dv);
+        else if (m->state_fmt == MQ4_STATE_I16)
             delta_i16((int16_t *)L->S + off, &L->S_scale[hv], &L->S_max[hv], qh, kh, v + hv * c->dv, a, beta, o,
                       m->kv, m->delta, c->dk, c->dv);
         else
@@ -302,7 +463,7 @@ static void attend_q8(float *out, const float *qh, const int8_t *kq, const float
         if (s > mx) mx = s;
     }
     float sum = 0;
-    for (int t = 0; t <= pos; t++) { scores[t] = expf(scores[t] - mx); sum += scores[t]; }
+    for (int t = 0; t <= pos; t++) { scores[t] = fexp(scores[t] - mx); sum += scores[t]; }
     float inv = 1.0f / sum;
     for (int t = 0; t <= pos; t++) scores[t] *= inv * vs[(size_t)t * sstride];
     int Lp = (pos + 16) & ~15;

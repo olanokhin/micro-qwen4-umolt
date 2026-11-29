@@ -22,7 +22,9 @@ typedef struct {
 // group of 32, high nibbles 16..31), s [out] f32. bits 32: f [out][in].
 typedef struct { const float *f; const uint8_t *q4; const float *s; int out, in, bits; } MQ4Mat;
 
-enum { MQ4_STATE_F32 = 0, MQ4_STATE_I16 = 1 };
+// F32: float state [nv][dk][dv]. I16: int16 [nv][dk][dv], float math per element (the first version, slow on the
+// board). Q16: int16 transposed [nv][dv][dk] with integer math per element and PIE dot products (the board format).
+enum { MQ4_STATE_F32 = 0, MQ4_STATE_I16 = 1, MQ4_STATE_Q16 = 2 };
 
 typedef struct {
     // weights. Norm weights are the effective ones: 1 + w for the zero-centered RMSNorms, w for the GDN gated norm.
@@ -32,7 +34,7 @@ typedef struct {
     const float *q_norm, *k_norm;                    // attention: [hd]
     // decode state
     float *conv_hist;                    // GDN: last K-1 pre-conv rows [K-1][C], oldest first
-    void *S;                             // GDN: [nv][dk][dv], f32 or int16
+    void *S;                             // GDN: [nv][dk][dv] f32 or int16; Q16: [nv][dv][dk] int16
     float *S_scale; int32_t *S_max;      // int16 state: S = scale * Ŝ per value head; max |Ŝ|
     int8_t *kq, *vT; float *ks, *vs;     // attention: int8 K [pos][kvh][hd], V transposed [kvh][hd][max_pos], scales
 } MQ4Layer;
@@ -46,6 +48,7 @@ typedef struct {
     // work buffers
     float *x, *xn, *y, *hb, *qkv, *att, *logits, *scores, *gdn_out, *kv, *delta;
     int8_t *xq, *qq, *wq;
+    int16_t *k16, *q16;                  // Q16 state: k and q of one head in int16
     size_t state_internal, state_external;   // bytes of decode state placed in fast / slow memory (board report)
 } MQ4Model;
 
@@ -63,3 +66,4 @@ enum { MQ4P_MAT, MQ4P_GDN, MQ4P_ATTN, MQ4P_HEAD, MQ4P_OTHER, MQ4P_N };
 extern uint64_t mq4_prof_us[MQ4P_N];
 extern uint64_t (*mq4_now_us)(void);
 extern int mq4_pie;                      // board: 1 uses the PIE vector kernels (built with MQ_PIE)
+extern int mq4_pie_rows;                 // board: 1 uses the PIE Q16 state update (with mq4_pie)

@@ -56,7 +56,7 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
 static int argmax(const float *x, int n) { int b = 0; for (int i = 1; i < n; i++) if (x[i] > x[b]) b = i; return b; }
 
 static int check(const char *path, int w4r) {
-    for (int fmt = 0; fmt < 2; fmt++) {
+    for (int fmt = 0; fmt < 3; fmt++) {
         MQ4Model m; int n; const int *toks; const float *ref;
         if (load(&m, path, w4r, &n, &toks, &ref)) { fprintf(stderr, "cannot load %s\n", path); return 1; }
         if (mq4_init(&m, fmt)) { fprintf(stderr, "init failed\n"); return 1; }
@@ -73,7 +73,7 @@ static int check(const char *path, int w4r) {
             agree += argmax(lg, m.c.vocab) == argmax(r, m.c.vocab);
         }
         printf("%s %s state %s: %d tokens, mean relative error %.2e, max |diff| %.3g, argmax agrees %d/%d\n", path,
-               w4r ? "W4R" : "f32", fmt ? "int16" : "f32", n, sum_rel / n, worst, agree, n);
+               w4r ? "W4R" : "f32", fmt == 2 ? "q16" : fmt ? "int16" : "f32", n, sum_rel / n, worst, agree, n);
         free(buf);
     }
     return 0;
@@ -89,7 +89,7 @@ static int bench(void) {
     for (unsigned i = 0; i < sizeof lay / sizeof lay[0]; i++) {
         MQ4Model m; memset(&m, 0, sizeof m);
         mq4_layout(&m.c, lay[i].d, lay[i].L, lay[i].full, lay[i].nf);
-        if (!mq4_build_random(&m, alloc16, 1) || mq4_init(&m, MQ4_STATE_I16)) return 1;
+        if (!mq4_build_random(&m, alloc16, 1) || mq4_init(&m, MQ4_STATE_Q16)) return 1;
         int N = 512; uint64_t t0 = now_us(); float s = 0;
         for (int p = 0; p < N; p++) s += mq4_step(&m, (p * 37) % m.c.vocab, p)[0];
         double dt = (now_us() - t0) / 1e6;
