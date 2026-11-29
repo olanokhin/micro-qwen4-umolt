@@ -124,6 +124,7 @@ def main():
     ap.add_argument("--eval-docs", type=int, default=1000, help="held-out stories during training")
     ap.add_argument("--final-docs", type=int, default=5000, help="held-out stories at the end")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--init", type=Path, default=None, help="start from these weights (safetensors of the same config)")
     ap.add_argument("--dtype", choices=["float32", "bfloat16"], default="bfloat16",
                     help="forward/backward precision; master weights and AdamW are always fp32")
     a = ap.parse_args()
@@ -135,6 +136,8 @@ def main():
         cur = getattr(cfg, k)
         setattr(cfg, k, json.loads(v) if not isinstance(cur, str) else v)
     model = init_weights(Model(cfg), seed=a.seed)
+    if a.init:
+        model.load_weights(str(a.init))
     nparams = count_params(model)
     (a.out / "config.json").write_text(json.dumps({**cfg.to_dict(), "num_params": nparams, "layer_types": cfg.layer_types(),
                                                      "vocab_size": cfg.vocab_size, "num_layers": cfg.num_layers}, indent=1))
