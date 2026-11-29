@@ -4,7 +4,8 @@
 # The seed changes both the initial weights and the order of the batches.
 cd "$(dirname "$0")/.."
 PY=${PY:-python}
-for SEED in ${@:-1 2}; do
+SEEDS=(${@:-1 2})
+for SEED in ${=SEEDS}; do
   OUT=runs/base-5x192-120M-s$SEED
   [ -f $OUT/eval.json ] && continue
   echo "=== $OUT $(date +%H:%M)"
