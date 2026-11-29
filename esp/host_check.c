@@ -1,0 +1,106 @@
+// Host check of the engine against MLX: loads a file from scripts/export_mq4.py and runs the reference tokens.
+//   ./host_check model.f32            f32 weights, f32 and int16 state: logits must match Model.step closely
+//   ./host_check model.f32 w4r        the same with W4R weights (quantized here): close, not exact
+//   ./host_check bench                random W4R layouts, tok/s on this Mac (sanity of the board bench code)
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "mq4.h"
+#include "mq4_build.h"
+
+static uint8_t *buf; static size_t blen, boff;
+static const void *take(size_t n) { if (boff + n > blen) { fprintf(stderr, "file too short\n"); exit(1); } const void *p = buf + boff; boff += n; return p; }
+static const float *vec(size_t n) { return take(n * 4); }
+static MQ4Mat mat(int out, int in) { MQ4Mat W = {0}; W.out = out; W.in = in; W.bits = 32; W.f = vec((size_t)out * in); return W; }
+
+static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks, const float **ref) {
+    FILE *f = fopen(path, "rb"); if (!f) return -1;
+    fseek(f, 0, SEEK_END); blen = ftell(f); fseek(f, 0, SEEK_SET);
+    buf = malloc(blen); if (fread(buf, 1, blen, f) != blen) return -1; fclose(f); boff = 0;
+    if (memcmp(take(4), "MQ4F", 4)) return -2;
+    take(4);
+    const int32_t *h = take(14 * 4);
+    MQ4Config *c = &m->c; memset(m, 0, sizeof *m);
+    c->vocab = h[0]; c->dim = h[1]; c->layers = h[2]; c->inter = h[3]; c->nk = h[4]; c->nv = h[5]; c->dk = h[6];
+    c->dv = h[7]; c->conv_k = h[8]; c->heads = h[9]; c->kv_heads = h[10]; c->hd = h[11]; c->rot = h[12]; c->max_pos = h[13];
+    const float *fl = take(8); c->theta = fl[0]; c->eps = fl[1];
+    const int32_t *full = take(c->layers * 4);
+    for (int l = 0; l < c->layers; l++) c->full[l] = full[l];
+    int d = c->dim, kd = c->nk * c->dk, vd = c->nv * c->dv, C = 2 * kd + vd;
+    m->emb = mat(c->vocab, d); m->final_norm = vec(d);
+    for (int l = 0; l < c->layers; l++) {
+        MQ4Layer *L = &m->L[l];
+        L->in_norm = vec(d); L->post_norm = vec(d);
+        if (c->full[l]) {
+            L->mix_in = mat(c->heads * c->hd * 2 + 2 * c->kv_heads * c->hd, d);
+            L->q_norm = vec(c->hd); L->k_norm = vec(c->hd);
+            L->mix_out = mat(d, c->heads * c->hd);
+        } else {
+            L->mix_in = mat(C + vd + 2 * c->nv, d);
+            L->conv_w = vec((size_t)C * c->conv_k); L->A_log = vec(c->nv); L->dt_bias = vec(c->nv); L->gnorm = vec(c->dv);
+            L->mix_out = mat(d, vd);
+        }
+        L->gate_up = mat(2 * c->inter, d); L->down = mat(d, c->inter);
+        if (w4r) {
+            L->mix_in = mq4_quant_w4r(&L->mix_in); L->mix_out = mq4_quant_w4r(&L->mix_out);
+            L->gate_up = mq4_quant_w4r(&L->gate_up); L->down = mq4_quant_w4r(&L->down);
+        }
+    }
+    if (w4r) m->emb = mq4_quant_w4r(&m->emb);
+    *n = *(const int32_t *)take(4); *toks = take((size_t)*n * 4); *ref = vec((size_t)*n * c->vocab);
+    return 0;
+}
+
+static int argmax(const float *x, int n) { int b = 0; for (int i = 1; i < n; i++) if (x[i] > x[b]) b = i; return b; }
+
+static int check(const char *path, int w4r) {
+    for (int fmt = 0; fmt < 2; fmt++) {
+        MQ4Model m; int n; const int *toks; const float *ref;
+        if (load(&m, path, w4r, &n, &toks, &ref)) { fprintf(stderr, "cannot load %s\n", path); return 1; }
+        if (mq4_init(&m, fmt)) { fprintf(stderr, "init failed\n"); return 1; }
+        double worst = 0, sum_rel = 0; int agree = 0;
+        for (int p = 0; p < n; p++) {
+            const float *lg = mq4_step(&m, toks[p], p), *r = ref + (size_t)p * m.c.vocab;
+            double num = 0, den = 0, mxd = 0;
+            for (int i = 0; i < m.c.vocab; i++) {
+                double e = lg[i] - r[i]; num += e * e; den += (double)r[i] * r[i];
+                if (fabs(e) > mxd) mxd = fabs(e);
+            }
+            double rel = sqrt(num / (den + 1e-30));
+            sum_rel += rel; if (mxd > worst) worst = mxd;
+            agree += argmax(lg, m.c.vocab) == argmax(r, m.c.vocab);
+        }
+        printf("%s %s state %s: %d tokens, mean relative error %.2e, max |diff| %.3g, argmax agrees %d/%d\n", path,
+               w4r ? "W4R" : "f32", fmt ? "int16" : "f32", n, sum_rel / n, worst, agree, n);
+        free(buf);
+    }
+    return 0;
+}
+
+static uint64_t now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }
+static void *alloc16(size_t n) { void *p = NULL; return posix_memalign(&p, 16, (n + 15) & ~(size_t)15) ? NULL : p; }
+
+static int bench(void) {
+    static const int f6[] = {6}, f3[] = {3}, f2[] = {2}, q[] = {3, 7, 11};
+    struct { const char *name; int d, L; const int *full; int nf; } lay[] = {
+        {"12x128 A@6", 128, 12, f6, 1}, {"12x128 A@3,7,11", 128, 12, q, 3}, {"5x192", 192, 5, f3, 1}, {"3x256", 256, 3, f2, 1}};
+    for (unsigned i = 0; i < sizeof lay / sizeof lay[0]; i++) {
+        MQ4Model m; memset(&m, 0, sizeof m);
+        mq4_layout(&m.c, lay[i].d, lay[i].L, lay[i].full, lay[i].nf);
+        if (!mq4_build_random(&m, alloc16, 1) || mq4_init(&m, MQ4_STATE_I16)) return 1;
+        int N = 512; uint64_t t0 = now_us(); float s = 0;
+        for (int p = 0; p < N; p++) s += mq4_step(&m, (p * 37) % m.c.vocab, p)[0];
+        double dt = (now_us() - t0) / 1e6;
+        printf("%-16s weights %.2f MB  state %zu KB  %.0f tok/s on this Mac (check %g)\n", lay[i].name,
+               mq4_weight_bytes(&m) / 1e6, m.state_internal / 1024, N / dt, isfinite(s) ? 1.0 : 0.0);
+    }
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc >= 2 && !strcmp(argv[1], "bench")) return bench();
+    if (argc < 2) { fprintf(stderr, "usage: %s model.f32 [w4r] | bench\n", argv[0]); return 2; }
+    return check(argv[1], argc > 2 && !strcmp(argv[2], "w4r"));
+}

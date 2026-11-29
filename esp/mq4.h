@@ -1,0 +1,65 @@
+// micro-qwen4: one-token decode of the Qwen4-style hybrid (Gated DeltaNet + gated full attention) in plain C,
+// for the Mac (checks against MLX) and the ESP32-S3 (speed and memory on the board).
+// Weights: W4R (4-bit nibbles, one scale per row; the board format) or f32 (host checks). Activations are quantized
+// to int8 at the input of every W4R matrix (the PIE vector unit multiplies int8). Everything else is float32.
+// Same math as micro_qwen4/model.py Model.step (GatedDeltaNet.step, Attention.step).
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+#define MQ4_MAXL 32
+
+typedef struct {
+    int vocab, dim, layers, inter;
+    int nk, nv, dk, dv, conv_k;          // GDN: key heads, value heads, head sizes, conv taps
+    int heads, kv_heads, hd, rot;        // full attention: query heads, KV heads, head size, rotary dims
+    int max_pos;
+    float theta, eps;
+    int full[MQ4_MAXL];                  // 1: full attention layer, 0: GDN
+} MQ4Config;
+
+// y = W x, W: [out][in]. bits 4 (W4R): q4 [out][in/32][16] nibbles (u = q + 8; low nibbles are inputs 0..15 of a
+// group of 32, high nibbles 16..31), s [out] f32. bits 32: f [out][in].
+typedef struct { const float *f; const uint8_t *q4; const float *s; int out, in, bits; } MQ4Mat;
+
+enum { MQ4_STATE_F32 = 0, MQ4_STATE_I16 = 1 };
+
+typedef struct {
+    // weights. Norm weights are the effective ones: 1 + w for the zero-centered RMSNorms, w for the GDN gated norm.
+    const float *in_norm, *post_norm;
+    MQ4Mat mix_in, mix_out, gate_up, down;   // GDN mix_in rows: qkv, z, b, a; attention: q+gate (per head), k, v
+    const float *conv_w, *A_log, *dt_bias, *gnorm;   // GDN: conv [C][K], [nv], [nv], [dv]
+    const float *q_norm, *k_norm;                    // attention: [hd]
+    // decode state
+    float *conv_hist;                    // GDN: last K-1 pre-conv rows [K-1][C], oldest first
+    void *S;                             // GDN: [nv][dk][dv], f32 or int16
+    float *S_scale; int32_t *S_max;      // int16 state: S = scale * Ŝ per value head; max |Ŝ|
+    int8_t *kq, *vT; float *ks, *vs;     // attention: int8 K [pos][kvh][hd], V transposed [kvh][hd][max_pos], scales
+} MQ4Layer;
+
+typedef struct {
+    MQ4Config c;
+    MQ4Mat emb;                          // embeddings; also the output layer (tied)
+    const float *final_norm;
+    MQ4Layer L[MQ4_MAXL];
+    int state_fmt;
+    // work buffers
+    float *x, *xn, *y, *hb, *qkv, *att, *logits, *scores, *gdn_out, *kv, *delta;
+    int8_t *xq, *qq, *wq;
+    size_t state_internal, state_external;   // bytes of decode state placed in fast / slow memory (board report)
+} MQ4Model;
+
+// Allocator hooks for the decode state (board: internal SRAM first, PSRAM when it runs out). Return 16-aligned.
+extern void *(*mq4_alloc_fast)(size_t n);
+extern void *(*mq4_alloc_slow)(size_t n);
+
+// Work buffers and decode state for a model whose config and weights are already filled in. 0 on success.
+int mq4_init(MQ4Model *m, int state_fmt);
+void mq4_reset(MQ4Model *m);             // clear the state (a new story); pos 0 also resets it
+float *mq4_step(MQ4Model *m, int token, int pos);
+
+// Profiling: microseconds per part, accumulated over calls (if mq4_now_us is set).
+enum { MQ4P_MAT, MQ4P_GDN, MQ4P_ATTN, MQ4P_HEAD, MQ4P_OTHER, MQ4P_N };
+extern uint64_t mq4_prof_us[MQ4P_N];
+extern uint64_t (*mq4_now_us)(void);
+extern int mq4_pie;                      // board: 1 uses the PIE vector kernels (built with MQ_PIE)
