@@ -17,7 +17,7 @@ v (B, T, H, Dv); g (B, T, H) log-decay; beta (B, T, H). All float32. The state s
 """
 import mlx.core as mx
 
-CP = 16          # checkpoint every CP tokens (CP * Dk/32 floats of registers per thread in the backward pass)
+CP = 32          # checkpoint every CP tokens (clean timing 2026-11-29: 32 best, 16 slowest) (CP * Dk/32 floats of registers per thread in the backward pass)
 
 _HEADER = ""
 
