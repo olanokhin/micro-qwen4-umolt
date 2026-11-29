@@ -113,6 +113,10 @@ def main():
     ap.add_argument("--warmup", type=int, default=300, help="steps")
     ap.add_argument("--decay-frac", type=float, default=0.2)
     ap.add_argument("--branches", default="", help="comma-separated token counts for decay branches")
+    ap.add_argument("--branch-end", type=float, default=0,
+                    help="tokens where every branch ends (equal budgets, different decay lengths); 0: decay-frac of the branch point")
+    ap.add_argument("--branch-shapes", default="linear", help="decay shapes tried at every branch point: linear, sqrt (1 - sqrt)")
+    ap.add_argument("--decay-shape", default="linear", choices=["linear", "sqrt"], help="decay shape of the main run")
     ap.add_argument("--weight-decay", type=float, default=0.1)
     ap.add_argument("--grad-clip", type=float, default=1.0)
     ap.add_argument("--eval-every", type=float, default=10e6, help="tokens")
@@ -140,10 +144,13 @@ def main():
     decay_steps = int(total * a.decay_frac)
     branches = sorted(int(float(b) // tok_per_step) for b in a.branches.split(",") if b)
 
+    def decay_factor(frac, shape):            # frac: share of the decay done, 0..1
+        return 1.0 - (math.sqrt(frac) if shape == "sqrt" else frac)
+
     def lr_at(step, end=total, dsteps=decay_steps):
         if step < a.warmup:
             return a.lr * (step + 1) / a.warmup
-        return a.lr * min(1.0, (end - step) / max(dsteps, 1))
+        return a.lr * decay_factor(1.0 - min(1.0, (end - step) / max(dsteps, 1)), a.decay_shape)
 
     decay = lambda path, w: w.ndim >= 2 and "conv_weight" not in path
     flat = dict(tree_flatten(model.parameters()))
@@ -194,9 +201,9 @@ def main():
         status.update(kw, updated_at=time.time())
         (a.out / "status.json").write_text(json.dumps(status))
 
-    def log_eval(step, tokens, label, ev):
+    def log_eval(step, tokens, label, ev, extra=None):
         nonlocal best
-        rec = {"step": step, "tokens": tokens, "val_bpb": ev["bpb"], "val_loss": ev["loss_per_token"], "kind": label}
+        rec = {"step": step, "tokens": tokens, "val_bpb": ev["bpb"], "val_loss": ev["loss_per_token"], "kind": label, **(extra or {})}
         flog.write(json.dumps(rec) + "\n"); flog.flush()
         if label != "branch":
             best = ev["bpb"] if best is None else min(best, ev["bpb"])
@@ -205,22 +212,28 @@ def main():
     t0, seen, acc, acc_n = time.time(), 0, 0.0, 0
     eval_every = int(a.eval_every // tok_per_step)
     for step in range(total):
-        if step in branches:                       # decay branch on a copy, then continue the main run
+        if step in branches:                       # decay branches on a copy, then continue the main run
             # arrays are immutable: keeping references is a copy; the dicts are restored in place for mx.compile
             keep_m = tree_map(lambda v: v, model.parameters())
             keep_o = [tree_map(lambda v: v, o.state) for o in opt.optimizers]
-            dsteps = int(step * a.decay_frac)
-            for s in range(dsteps):
-                set_lr(a.lr * (dsteps - s) / dsteps)
-                x, y, p, m = data.next()
-                train_step(mx.array(x), mx.array(y), mx.array(p), mx.array(m))
-                mx.eval(state)
-            ev = evaluate(eval_fn, fdocs)
-            log_eval(step + dsteps, (step + dsteps) * tok_per_step, "branch", ev)
-            json.dump({"tokens": (step + dsteps) * tok_per_step, **ev}, open(a.out / f"eval_branch_{(step + dsteps) * tok_per_step // 1_000_000}M.json", "w"))
-            model.update(keep_m)
-            for o, k in zip(opt.optimizers, keep_o):
-                o.state.clear(); o.state.update(k)
+            dsteps = int(a.branch_end // tok_per_step) - step if a.branch_end else int(step * a.decay_frac)
+            for shape in a.branch_shapes.split(","):
+                # every branch at this point reads the same batches (its own stream, seeded by the point), so the
+                # shapes differ only in the schedule; the main run's stream is not touched
+                bdata = Windows(a.data, a.batch, 10_000 + step)
+                for s in range(dsteps):
+                    set_lr(a.lr * decay_factor(s / dsteps, shape))
+                    x, y, p, m = bdata.next()
+                    train_step(mx.array(x), mx.array(y), mx.array(p), mx.array(m))
+                    mx.eval(state)
+                ev = evaluate(eval_fn, fdocs)
+                end_tok = (step + dsteps) * tok_per_step
+                log_eval(step + dsteps, end_tok, "branch", ev, extra={"branch_at": step * tok_per_step, "shape": shape})
+                json.dump({"tokens": end_tok, "branch_at": step * tok_per_step, "shape": shape, **ev},
+                          open(a.out / f"eval_branch_{round(step * tok_per_step / 1e6)}M_{shape}_{round(end_tok / 1e6)}M.json", "w"))
+                model.update(keep_m)
+                for o, k in zip(opt.optimizers, keep_o):
+                    o.state.clear(); o.state.update(tree_map(lambda v: v, k))
         set_lr(lr_at(step))
         x, y, p, m = data.next()
         loss, gnorm = train_step(mx.array(x), mx.array(y), mx.array(p), mx.array(m))
