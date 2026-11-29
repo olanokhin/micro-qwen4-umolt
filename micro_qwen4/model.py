@@ -291,9 +291,14 @@ class Attention(nn.Module):
         B, T, _ = x.shape
         qg = self.q_proj(x).reshape(B, T, c.attn_heads, 2 * c.head_dim)
         q, gate = qg[..., : c.head_dim], qg[..., c.head_dim:]
-        q = rope(self.q_norm(q).transpose(0, 2, 1, 3), pos, c.rotary_dim, c.rope_theta)
-        k = self.k_norm(self.k_proj(x).reshape(B, T, c.attn_kv_heads, c.head_dim)).transpose(0, 2, 1, 3)
-        k = rope(k, pos, c.rotary_dim, c.rope_theta)
+        k = self.k_norm(self.k_proj(x).reshape(B, T, c.attn_kv_heads, c.head_dim))
+        if c.gdn_kernel:      # the Metal RoPE kernel on the (B, T, H, D) layout, before the transpose
+            from micro_qwen4.rope_kernel import rope_btHD
+            q = rope_btHD(self.q_norm(q), pos, c.rotary_dim, c.rope_theta).transpose(0, 2, 1, 3)
+            k = rope_btHD(k, pos, c.rotary_dim, c.rope_theta).transpose(0, 2, 1, 3)
+        else:
+            q = rope(self.q_norm(q).transpose(0, 2, 1, 3), pos, c.rotary_dim, c.rope_theta)
+            k = rope(k.transpose(0, 2, 1, 3), pos, c.rotary_dim, c.rope_theta)
         v = self.v_proj(x).reshape(B, T, c.attn_kv_heads, c.head_dim).transpose(0, 2, 1, 3)
         return q, k, v, gate.reshape(B, T, -1)
 

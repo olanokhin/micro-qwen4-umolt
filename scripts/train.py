@@ -58,14 +58,35 @@ def load_valid(data: Path, n: int):
     return sorted(docs, key=lambda d: len(d["ids"]))
 
 
-def evaluate(model, docs, batch=32):
+class Prefetch:
+    """Batches made by a background thread while the GPU works on the current step (same order as Windows.next)."""
+
+    def __init__(self, data, depth=3):
+        import queue, threading
+        self.q = queue.Queue(maxsize=depth)
+        threading.Thread(target=lambda: [self.q.put(data.next()) for _ in iter(int, 1)], daemon=True).start()
+
+    def next(self):
+        return self.q.get()
+
+
+def make_eval_fn(model):
+    """Compiled per-token loss of a padded batch; the model's weights are inputs, so it follows the training."""
+    @partial(mx.compile, inputs=[model.state])
+    def f(x, p, y):
+        return cross_entropy_rows(model(x, p), y)
+    return f
+
+
+def evaluate(fn, docs, batch=64):
     """Whole held-out stories: bits per byte of the story (all its tokens and the closing <|endoftext|>), and the mean
-    loss at each position inside a story (nats)."""
+    loss at each position inside a story (nats). Batches are padded to a multiple of 64 tokens, so the compiled
+    function sees only a few shapes; the padding is after the story (causal) and out of the loss."""
     tot, nbytes = 0.0, 0
     pos_sum, pos_cnt = np.zeros(WIN), np.zeros(WIN)
     for i in range(0, len(docs), batch):
         part = docs[i: i + batch]
-        L = max(len(d["ids"]) for d in part)                    # ids = [EOT] + story; target adds a closing EOT
+        L = min(WIN, -(-max(len(d["ids"]) for d in part) // 64) * 64)   # ids = [EOT] + story; target adds a closing EOT
         x = np.zeros((len(part), L), np.int32); y = np.zeros((len(part), L), np.int32); m = np.zeros((len(part), L), np.float32)
         for k, d in enumerate(part):
             ids = d["ids"]; n = len(ids)
@@ -73,9 +94,7 @@ def evaluate(model, docs, batch=32):
             nbytes += d["bytes"]
         p = positions(x)
         p = np.where(m > 0, p, np.arange(L)[None])               # padding: any positions, it is masked out
-        logits = model(mx.array(x), mx.array(p))
-        ce = nn.losses.cross_entropy(logits.astype(mx.float32), mx.array(y), reduction="none")
-        ce = np.array(ce) * m
+        ce = np.array(fn(mx.array(x), mx.array(p), mx.array(y))) * m
         tot += ce.sum()
         pos_sum[:L] += ce.sum(0); pos_cnt[:L] += m.sum(0)
     pos_loss = (pos_sum / np.maximum(pos_cnt, 1))[pos_cnt > 0]
@@ -161,7 +180,8 @@ def main():
         for o in opt.optimizers:
             o.learning_rate = v
 
-    data = Windows(a.data, a.batch, a.seed)
+    data = Prefetch(Windows(a.data, a.batch, a.seed))
+    eval_fn = make_eval_fn(model)
     vdocs, fdocs = load_valid(a.data, a.eval_docs), load_valid(a.data, a.final_docs)
     meta = json.loads((a.data / "meta.json").read_text())
     status = {"data": str(a.data), "num_params": nparams, "hidden_size": cfg.hidden_size, "num_layers": cfg.num_layers,
@@ -195,7 +215,7 @@ def main():
                 x, y, p, m = data.next()
                 train_step(mx.array(x), mx.array(y), mx.array(p), mx.array(m))
                 mx.eval(state)
-            ev = evaluate(model, fdocs)
+            ev = evaluate(eval_fn, fdocs)
             log_eval(step + dsteps, (step + dsteps) * tok_per_step, "branch", ev)
             json.dump({"tokens": (step + dsteps) * tok_per_step, **ev}, open(a.out / f"eval_branch_{(step + dsteps) * tok_per_step // 1_000_000}M.json", "w"))
             model.update(keep_m)
@@ -216,8 +236,8 @@ def main():
                          gnorm=gnorm.item(), peak_mem_mb=mx.get_peak_memory() / 2**20)
             acc = acc_n = 0
         if (step + 1) % eval_every == 0 and step + 1 < total:
-            log_eval(step + 1, (step + 1) * tok_per_step, "main", evaluate(model, vdocs))
-    ev = evaluate(model, fdocs)
+            log_eval(step + 1, (step + 1) * tok_per_step, "main", evaluate(eval_fn, vdocs))
+    ev = evaluate(eval_fn, fdocs)
     log_eval(total, total * tok_per_step, "final", ev)
     (a.out / "eval.json").write_text(json.dumps({"tokens": total * tok_per_step, **ev}))
     model.save_weights(str(a.out / "model.safetensors"))
