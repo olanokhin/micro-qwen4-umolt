@@ -33,6 +33,7 @@ class Config:
     gdn_value_dim: int = 64
     conv_kernel: int = 4
     chunk_size: int = 64
+    gdn_kernel: bool = True                # fused Metal kernel (micro_qwen4/gdn_kernel.py) instead of chunked ops
     # full attention
     attn_heads: int = 4
     attn_kv_heads: int = 1
@@ -213,7 +214,13 @@ class GatedDeltaNet(nn.Module):
 
     def __call__(self, x, pos, mask=None, recurrent=False):
         q, k, v, g, beta = self._project(x, pos)
-        y = gdn_recurrent(q, k, v, g, beta)[0] if recurrent else gdn_chunk(q, k, v, g, beta, self.c.chunk_size)
+        if recurrent:
+            y = gdn_recurrent(q, k, v, g, beta)[0]
+        elif self.c.gdn_kernel:
+            from micro_qwen4.gdn_kernel import gdn_fused
+            y = gdn_fused(q * self.c.gdn_key_dim ** -0.5, k, v.astype(mx.float32), g, beta)
+        else:
+            y = gdn_chunk(q, k, v, g, beta, self.c.chunk_size)
         return self._out(y, x)
 
     def step(self, x, pos, cache):
