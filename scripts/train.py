@@ -24,6 +24,7 @@ import numpy as np
 from mlx.utils import tree_flatten, tree_map
 
 from micro_qwen4.model import Config, Model, count_params, init_weights
+from micro_qwen4.ce_kernel import cross_entropy_rows
 
 WIN = 512
 
@@ -141,7 +142,7 @@ def main():
     def loss_fn(params, x, y, p, m):
         compute.update(tree_map(cast, params))
         logits = compute(x, p)
-        ce = nn.losses.cross_entropy(logits.astype(mx.float32), y, reduction="none")
+        ce = cross_entropy_rows(logits, y)          # fp32 math on bf16 logits, no fp32 copy (micro_qwen4/ce_kernel.py)
         return mx.sum(ce * m) / mx.maximum(mx.sum(m), 1.0) + compute.aux_loss()
 
     opt.init(model.trainable_parameters())
