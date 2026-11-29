@@ -334,9 +334,16 @@ class MLP(nn.Module):
         return self.down_proj(nn.silu(self.gate_proj(x)) * self.up_proj(x))
 
 
+class _Stats:
+    """Plain holder for per-call values: MLX treats array attributes of a Module as parameters."""
+    aux = None
+    inds = None
+
+
 class MoE(nn.Module):
     """Qwen3-Next style MoE: softmax router, top-k experts with renormalized weights, optional shared expert with a
-    sigmoid gate. self.aux holds the load-balancing term of the last call (Switch style: E * sum f_i * P_i)."""
+    sigmoid gate. self.stats.aux holds the load-balancing term of the last call (Switch style: E * sum f_i * P_i),
+    self.stats.inds the experts picked."""
 
     def __init__(self, c: Config):
         super().__init__()
@@ -347,8 +354,7 @@ class MoE(nn.Module):
         if c.shared_expert_size:
             self.shared_expert = MLP(c.hidden_size, c.shared_expert_size)
             self.shared_expert_gate = nn.Linear(c.hidden_size, 1, bias=False)
-        self.aux = mx.array(0.0)
-        self.last_inds = None
+        self.stats = _Stats()
 
     def __call__(self, x):
         c = self.c
@@ -361,8 +367,8 @@ class MoE(nn.Module):
         if c.shared_expert_size:
             y = y + mx.sigmoid(self.shared_expert_gate(x)) * self.shared_expert(x)
         frac = mx.mean(mx.sum(mx.eye(c.num_experts)[inds], axis=-2), axis=(0, 1)) / k     # share of picks per expert
-        self.aux = c.num_experts * mx.sum(mx.stop_gradient(frac) * mx.mean(probs, axis=(0, 1)))
-        self.last_inds = inds
+        self.stats.aux = c.num_experts * mx.sum(mx.stop_gradient(frac) * mx.mean(probs, axis=(0, 1)))
+        self.stats.inds = inds
         return y
 
 
@@ -418,7 +424,7 @@ class Model(nn.Module):
     def aux_loss(self):
         if not self.c.num_experts:
             return mx.array(0.0)
-        return self.c.router_aux_coef * sum(l.mlp.aux for l in self.layers) / len(self.layers)
+        return self.c.router_aux_coef * sum(l.mlp.stats.aux for l in self.layers) / len(self.layers)
 
 
 def init_weights(model: Model, seed: int = 0):

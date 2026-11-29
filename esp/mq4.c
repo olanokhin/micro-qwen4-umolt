@@ -9,6 +9,7 @@ uint64_t mq4_prof_us[MQ4P_N];
 uint64_t (*mq4_now_us)(void) = NULL;
 int mq4_pie = 1;
 int mq4_pie_rows = 1;
+int mq4_moe_force0 = 0;
 
 static void *heap_a16(size_t n) {
     void *p = NULL;
@@ -192,7 +193,9 @@ int mq4_init(MQ4Model *m, int state_fmt) {
     if (mix > big) big = mix;
     if (amix > big) big = amix;
     if (2 * c->inter > big) big = 2 * c->inter;
+    if (2 * c->exp_inter > big) big = 2 * c->exp_inter;
     int wide = c->dim > c->inter ? c->dim : c->inter;
+    if (c->exp_inter > wide) wide = c->exp_inter;
     if (c->heads * c->hd > wide) wide = c->heads * c->hd;
     if (c->nv * c->dv > wide) wide = c->nv * c->dv;
     m->x = work_alloc(c->dim * 4); m->xn = work_alloc(c->dim * 4); m->y = work_alloc(c->dim * 4);
@@ -201,9 +204,9 @@ int mq4_init(MQ4Model *m, int state_fmt) {
     m->gdn_out = work_alloc((size_t)c->nv * c->dv * 4); m->kv = work_alloc(c->dv * 4); m->delta = work_alloc(c->dv * 4);
     m->scores = work_alloc((size_t)(c->max_pos + 16) * 4);
     m->xq = work_alloc(wide + 32); m->qq = work_alloc(c->hd); m->wq = work_alloc(c->max_pos + 16);
-    m->k16 = work_alloc(c->dk * 2); m->q16 = work_alloc(c->dk * 2);
+    m->k16 = work_alloc(c->dk * 2); m->q16 = work_alloc(c->dk * 2); m->ey = work_alloc(c->dim * 4);
     if (!m->x || !m->xn || !m->y || !m->hb || !m->logits || !m->qkv || !m->att || !m->gdn_out || !m->kv ||
-        !m->delta || !m->scores || !m->xq || !m->qq || !m->wq || !m->k16 || !m->q16) return -1;
+        !m->delta || !m->scores || !m->xq || !m->qq || !m->wq || !m->k16 || !m->q16 || !m->ey) return -1;
     g_fast = g_slow = 0;
     for (int l = 0; l < c->layers; l++) {
         MQ4Layer *L = &m->L[l];
@@ -504,6 +507,46 @@ static void attn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t, const floa
     PROF_ADD(MQ4P_MAT, *t);
 }
 
+// MoE MLP (micro_qwen4/model.py MoE without the shared expert): softmax router, top-k experts, weights renormalized
+// over the picked, y = Σ w_e · down_e(silu(gate_e x) · up_e x).
+static void moe_mlp(MQ4Model *m, MQ4Layer *L, uint64_t *t) {
+    MQ4Config *c = &m->c;
+    int E = c->n_exp, K = c->top_k, d = c->dim, I = c->exp_inter;
+    float p[MQ4_MAXE], mx = -1e30f, sum = 0;
+    for (int e = 0; e < E; e++) {
+        const float *r = L->router + (size_t)e * d;
+        float a = 0;
+        for (int i = 0; i < d; i++) a += r[i] * m->xn[i];
+        p[e] = a;
+        if (a > mx) mx = a;
+    }
+    for (int e = 0; e < E; e++) { p[e] = fexp(p[e] - mx); sum += p[e]; }
+    int pick[MQ4_MAXE]; float w[MQ4_MAXE], ws = 0;
+    uint32_t used = 0;
+    for (int j = 0; j < K; j++) {
+        int b = -1;
+        for (int e = 0; e < E; e++) if (!(used >> e & 1) && (b < 0 || p[e] > p[b])) b = e;
+        used |= 1u << b; pick[j] = b;
+    }
+    if (mq4_moe_force0 && !(used & 1)) pick[K - 1] = 0;
+    for (int j = 0; j < K; j++) { w[j] = p[pick[j]] / sum; ws += w[j]; }
+    for (int i = 0; i < d; i++) m->y[i] = 0;
+    PROF_ADD(MQ4P_OTHER, *t);
+    for (int j = 0; j < K; j++) {
+        int e = pick[j];
+        L->picks[e]++;
+        matmul(m, m->hb, &L->e_gu[e], m->xn);
+        PROF_ADD(MQ4P_MAT, *t);
+        for (int i = 0; i < I; i++) m->hb[i] = silu(m->hb[i]) * m->hb[I + i];
+        PROF_ADD(MQ4P_OTHER, *t);
+        matmul(m, m->ey, &L->e_down[e], m->hb);
+        PROF_ADD(MQ4P_MAT, *t);
+        float we = w[j] / ws;
+        for (int i = 0; i < d; i++) m->y[i] += we * m->ey[i];
+        PROF_ADD(MQ4P_OTHER, *t);
+    }
+}
+
 float *mq4_step(MQ4Model *m, int token, int pos) {
     MQ4Config *c = &m->c;
     int d = c->dim;
@@ -532,12 +575,15 @@ float *mq4_step(MQ4Model *m, int token, int pos) {
         for (int i = 0; i < d; i++) m->x[i] += m->y[i];
         rmsnorm(m->xn, m->x, L->post_norm, d, c->eps);
         PROF_ADD(MQ4P_OTHER, t);
-        matmul(m, m->hb, &L->gate_up, m->xn);
-        PROF_ADD(MQ4P_MAT, t);
-        for (int i = 0; i < c->inter; i++) m->hb[i] = silu(m->hb[i]) * m->hb[c->inter + i];
-        PROF_ADD(MQ4P_OTHER, t);
-        matmul(m, m->y, &L->down, m->hb);
-        PROF_ADD(MQ4P_MAT, t);
+        if (c->n_exp) moe_mlp(m, L, &t);
+        else {
+            matmul(m, m->hb, &L->gate_up, m->xn);
+            PROF_ADD(MQ4P_MAT, t);
+            for (int i = 0; i < c->inter; i++) m->hb[i] = silu(m->hb[i]) * m->hb[c->inter + i];
+            PROF_ADD(MQ4P_OTHER, t);
+            matmul(m, m->y, &L->down, m->hb);
+            PROF_ADD(MQ4P_MAT, t);
+        }
         for (int i = 0; i < d; i++) m->x[i] += m->y[i];
     }
     rmsnorm(m->xn, m->x, m->final_norm, d, c->eps);
