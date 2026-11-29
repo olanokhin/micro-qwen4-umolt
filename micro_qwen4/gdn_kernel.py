@@ -118,14 +118,21 @@ _BWD = """
             }
             for (int e = 0; e < NP; ++e) { red_q[jj * Dk + lane * NP + e] = dq[e]; red_k[jj * Dk + lane * NP + e] = dk[e]; }
             threadgroup_barrier(mem_flags::mem_threadgroup);
-            if (tid < 2 * Dk) {                      // sum over the TJ columns of this threadgroup
-                const bool isq = tid < Dk;
-                const uint i = isq ? tid : tid - Dk;
+            {                                        // sum over the TJ columns of this threadgroup, all threads at once:
+                constexpr int O = 2 * Dk;            // outputs (dq and dk entries)
+                constexpr int R = (TJ * 32) / O;     // threads per output, neighbours in one SIMD group
+                constexpr int COLS = TJ / R;         // columns each of them adds
+                const uint o = jj * (32 / R) + lane / R, part = lane % R;
+                const bool isq = o < (uint)Dk;
+                const uint i = isq ? o : o - Dk;
                 threadgroup float* red = isq ? red_q : red_k;
                 float acc = 0.0f;
-                for (int c2 = 0; c2 < TJ; ++c2) acc += red[c2 * Dk + i];
-                const size_t oi = ((((size_t)b * T + t) * H + h) * G + yg) * Dk + i;
-                if (isq) dq_p[oi] = acc; else dk_p[oi] = acc;
+                for (int c2 = 0; c2 < COLS; ++c2) acc += red[(part * COLS + c2) * Dk + i];
+                for (int sh = R / 2; sh > 0; sh /= 2) acc += simd_shuffle_xor(acc, (ushort)sh);
+                if (part == 0) {
+                    const size_t oi = ((((size_t)b * T + t) * H + h) * G + yg) * Dk + i;
+                    if (isq) dq_p[oi] = acc; else dk_p[oi] = acc;
+                }
             }
             threadgroup_barrier(mem_flags::mem_threadgroup);
         }
@@ -167,16 +174,19 @@ def _backward(q, k, v, g, beta, ckpt, dy):
 
 
 @mx.custom_function
+def _gdn_core(q, k, v, g, beta):
+    return _forward(q, k, v, g, beta)            # (out, checkpoints): the backward reuses the checkpoints
+
+
+@_gdn_core.vjp
+def _gdn_core_vjp(primals, cotangents, outputs):
+    q, k, v, g, beta = primals
+    return _backward(q, k, v, g, beta, outputs[1], cotangents[0])
+
+
 def gdn_fused(q, k, v, g, beta):
     """out (B, T, H, Dv). q must already carry the Dk^-0.5 scale."""
-    return _forward(q, k, v, g, beta)[0]
-
-
-@gdn_fused.vjp
-def _gdn_fused_vjp(primals, cotangent, output):
-    q, k, v, g, beta = primals
-    _, ckpt = _forward(q, k, v, g, beta)          # cheap compared with the backward pass; keeps the draft simple
-    return _backward(q, k, v, g, beta, ckpt, cotangent)
+    return _gdn_core(q, k, v, g, beta)[0]
 
 
 # ---------------------------------------------------------------- short causal conv + story mask + SiLU
