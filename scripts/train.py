@@ -3,10 +3,11 @@
     PYTHONPATH=. ../micro-qwen3/.venv/bin/python scripts/train.py --data data-hot/ts2-v4096-w512 --out runs/x \\
         --set hidden_size=192 --set num_layers=5 --tokens 200e6 --branches 25e6,50e6,100e6 --lr 3e-3
 
-Schedule: WSD (warmup, then a constant peak, then a linear decay to zero over the last --decay-frac of the run).
+Schedule: WSD (warmup, then a constant peak, then a decay to zero over the last --decay-frac of the run,
+1 - sqrt by default: the decay test, docs/plan.md section G).
 --branches: at these token counts in the constant part, a short decay branch (--decay-frac of the count) runs on a
 copy of the weights and optimizer, is evaluated and thrown away; the main run then continues. So one run gives the
-result for several budgets: a branch at 50M reports at 60M tokens seen (50M + 20% decay), the main run at --tokens.
+result for several budgets: a branch at 50M reports at 70M tokens seen (50M + 40% decay), the main run at --tokens.
 Data: whole stories packed into windows of 512 (scripts/prepare_data.py); the loss skips the padding.
 Evaluation: whole held-out stories of the official V2 validation file, each from its <|endoftext|>: bits per byte of
 the story text and the loss by position in the story.
@@ -111,12 +112,12 @@ def main():
     ap.add_argument("--batch", type=int, default=32, help="windows of 512 per step")
     ap.add_argument("--lr", type=float, default=3e-3)
     ap.add_argument("--warmup", type=int, default=300, help="steps")
-    ap.add_argument("--decay-frac", type=float, default=0.2)
+    ap.add_argument("--decay-frac", type=float, default=0.4)
     ap.add_argument("--branches", default="", help="comma-separated token counts for decay branches")
     ap.add_argument("--branch-end", type=float, default=0,
                     help="tokens where every branch ends (equal budgets, different decay lengths); 0: decay-frac of the branch point")
-    ap.add_argument("--branch-shapes", default="linear", help="decay shapes tried at every branch point: linear, sqrt (1 - sqrt)")
-    ap.add_argument("--decay-shape", default="linear", choices=["linear", "sqrt"], help="decay shape of the main run")
+    ap.add_argument("--branch-shapes", default="sqrt", help="decay shapes tried at every branch point: linear, sqrt (1 - sqrt)")
+    ap.add_argument("--decay-shape", default="sqrt", choices=["linear", "sqrt"], help="decay shape of the main run")
     ap.add_argument("--weight-decay", type=float, default=0.1)
     ap.add_argument("--grad-clip", type=float, default=1.0)
     ap.add_argument("--eval-every", type=float, default=10e6, help="tokens")
