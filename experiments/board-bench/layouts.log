@@ -1,0 +1,18 @@
+=== layouts start; free internal 363 KB, PSRAM 8189 KB
+6x128             | 0.98 MB | state 163 KB SRAM   0 KB PSRAM | free SRAM 160 KB |  23.3 tok/s (pos<64  24.3, last 64  22.4) | ms/tok mat 11.15 gdn 22.09 attn  2.50 head  3.96 other  3.16
+9x128 A@4         | 1.32 MB | state 220 KB SRAM   0 KB PSRAM | free SRAM 102 KB |  15.8 tok/s (pos<64  16.3, last 64  15.4) | ms/tok mat 16.73 gdn 35.34 attn  2.50 head  3.96 other  4.71
+12x128 A@6        | 1.65 MB | state 277 KB SRAM   0 KB PSRAM | free SRAM  45 KB |  12.0 tok/s (pos<64  12.3, last 64  11.8) | ms/tok mat 21.98 gdn 48.59 attn  2.50 head  3.96 other  6.26
+12x128 A@5,11     | 1.68 MB | state 262 KB SRAM  64 KB PSRAM | free SRAM  60 KB |  12.0 tok/s (pos<64  12.7, last 64  11.4) | ms/tok mat 22.47 gdn 44.17 attn  6.13 head  3.96 other  6.27
+12x128 A@3,7,11   | 1.71 MB | state 279 KB SRAM  96 KB PSRAM | free SRAM  43 KB |  12.2 tok/s (pos<64  13.3, last 64  11.4) | ms/tok mat 22.79 gdn 39.76 attn  8.97 head  3.96 other  6.28
+4x192             | 1.40 MB | state 151 KB SRAM   0 KB PSRAM | free SRAM 170 KB |  21.8 tok/s (pos<64  22.7, last 64  21.1) | ms/tok mat 14.81 gdn 19.50 attn  2.50 head  5.75 other  3.17
+5x192             | 1.64 MB | state 179 KB SRAM   0 KB PSRAM | free SRAM 142 KB |  17.6 tok/s (pos<64  18.2, last 64  17.1) | ms/tok mat 18.44 gdn 26.00 attn  2.50 head  5.75 other  3.94
+5x192 A@1,3       | 1.66 MB | state 219 KB SRAM   0 KB PSRAM | free SRAM 102 KB |  18.8 tok/s (pos<64  20.2, last 64  17.7) | ms/tok mat 18.71 gdn 19.51 attn  5.00 head  5.75 other  3.97
+6x192             | 1.88 MB | state 206 KB SRAM   0 KB PSRAM | free SRAM 114 KB |  14.8 tok/s (pos<64  15.2, last 64  14.4) | ms/tok mat 22.08 gdn 32.50 attn  2.50 head  5.75 other  4.73
+3x256             | 1.81 MB | state 141 KB SRAM   0 KB PSRAM | free SRAM 179 KB |  20.6 tok/s (pos<64  21.4, last 64  19.9) | ms/tok mat 18.40 gdn 17.17 attn  2.49 head  7.21 other  3.19
+4x256             | 2.23 MB | state 177 KB SRAM   0 KB PSRAM | free SRAM 142 KB |  15.5 tok/s (pos<64  16.0, last 64  15.2) | ms/tok mat 24.54 gdn 25.75 attn  2.49 head  7.21 other  4.22
+5x192 f32         | 1.64 MB | state 227 KB SRAM  48 KB PSRAM | free SRAM  94 KB |  24.0 tok/s (pos<64  25.2, last 64  23.1) | ms/tok mat 18.65 gdn 10.63 attn  2.50 head  5.75 other  3.95
+3x256 f32         | 1.81 MB | state 205 KB SRAM   0 KB PSRAM | free SRAM 115 KB |  26.2 tok/s (pos<64  27.6, last 64  25.2) | ms/tok mat 18.40 gdn  6.68 attn  2.49 head  7.21 other  3.19
+12x128 A@6 f32    | 1.65 MB | state 229 KB SRAM 224 KB PSRAM | free SRAM  93 KB |  17.3 tok/s (pos<64  18.2, last 64  16.6) | ms/tok mat 23.03 gdn 20.65 attn  3.73 head  3.96 other  6.27
+5x192 psram       | 1.64 MB | state   0 KB SRAM 179 KB PSRAM | free SRAM 362 KB |  16.3 tok/s (pos<64  17.1, last 64  15.6) | ms/tok mat 20.12 gdn 26.84 attn  3.93 head  6.07 other  4.24
+12x128 A@6 psram  | 1.65 MB | state   0 KB SRAM 277 KB PSRAM | free SRAM 362 KB |  11.1 tok/s (pos<64  11.5, last 64  10.7) | ms/tok mat 24.81 gdn 50.23 attn  4.04 head  4.25 other  6.62
+=== layouts done
