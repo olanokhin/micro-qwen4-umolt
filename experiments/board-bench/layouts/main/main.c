@@ -21,8 +21,22 @@ static void *a_slow(size_t n) { return track(heap_caps_aligned_alloc(16, (n + 15
 static void *a_none(size_t n) { (void)n; return NULL; }
 static uint64_t now_us(void) { return (uint64_t)esp_timer_get_time(); }
 
-typedef struct { const char *name; int d, L; int full[4]; int nf; int fmt; } Lay;
+typedef struct { const char *name; int d, L; int full[4]; int nf; int fmt; int nk, inter, rot, hk, nv, win; } Lay;   // 0: default
 static const Lay lays[] = {
+    // the SRAM block (29 November, NoPE base): GDN heads 32x32 (3 heads: value width 96, as trained; 6 heads: 192)
+    // and the context window (the KV cache of the attention layers)
+    {"5x192 nope",          192,  5, {3}, 1, MQ4_STATE_Q16, 0, 0, -1},
+    {"5x192 h32x3",         192,  5, {3}, 1, MQ4_STATE_Q16, 0, 0, -1, 32, 3},
+    {"5x192 h32x6",         192,  5, {3}, 1, MQ4_STATE_Q16, 0, 0, -1, 32, 6},
+    {"5x192 w448",          192,  5, {3}, 1, MQ4_STATE_Q16, 0, 0, -1, 0, 0, 448},
+    {"5x192 w384",          192,  5, {3}, 1, MQ4_STATE_Q16, 0, 0, -1, 0, 0, 384},
+    {"5x192 h32x3 w384",    192,  5, {3}, 1, MQ4_STATE_Q16, 0, 0, -1, 32, 3, 384},
+    {"12x128 nope",         128, 12, {6}, 1, MQ4_STATE_Q16, 0, 0, -1},
+    {"12x128 h32x2",        128, 12, {6}, 1, MQ4_STATE_Q16, 0, 0, -1, 32, 2},
+    {"12x128 h32x4",        128, 12, {6}, 1, MQ4_STATE_Q16, 0, 0, -1, 32, 4},
+    {"12x128 A@3,7,11 nope",128, 12, {3, 7, 11}, 3, MQ4_STATE_Q16, 0, 0, -1},
+    {"12x128 A@3,7,11 h32x2",128, 12, {3, 7, 11}, 3, MQ4_STATE_Q16, 0, 0, -1, 32, 2},
+    {"12x128 A@3,7,11 w384",128, 12, {3, 7, 11}, 3, MQ4_STATE_Q16, 0, 0, -1, 0, 0, 384},
     {"6x128",            128,  6, {3}, 1, MQ4_STATE_Q16},
     {"9x128 A@4",        128,  9, {4}, 1, MQ4_STATE_Q16},
     {"12x128 A@6",       128, 12, {6}, 1, MQ4_STATE_Q16},
@@ -52,13 +66,19 @@ static void run(const Lay *ly) {
     if (all_psram) fmt = -fmt - 1;
     memset(&M, 0, sizeof M);
     mq4_layout(&M.c, ly->d, ly->L, ly->full, ly->nf);
+    if (ly->nk) M.c.nk = ly->nk;
+    if (ly->inter) M.c.inter = ly->inter;
+    if (ly->rot) M.c.rot = ly->rot < 0 ? 0 : ly->rot;
+    if (ly->hk) M.c.dk = M.c.dv = ly->hk;
+    if (ly->nv) M.c.nv = ly->nv;
+    if (ly->win) M.c.max_pos = ly->win;
     size_t free0 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-    if (!mq4_build_random(&M, a_slow, 7)) { printf("%-19s | out of PSRAM\n", ly->name); free_all(); return; }
+    if (!mq4_build_random(&M, a_slow, 7)) { printf("%-22s | out of PSRAM\n", ly->name); free_all(); return; }
     mq4_alloc_fast = all_psram ? a_none : a_fast; mq4_alloc_slow = a_slow;
-    if (mq4_init(&M, fmt)) { printf("%-19s | init failed\n", ly->name); free_all(); return; }
+    if (mq4_init(&M, fmt)) { printf("%-22s | init failed\n", ly->name); free_all(); return; }
     size_t free1 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     memset(mq4_prof_us, 0, sizeof mq4_prof_us);
-    const int N = 512;
+    const int N = M.c.max_pos < 512 ? M.c.max_pos : 512;
     uint64_t t0 = now_us(), t64 = 0, tlast = 0;
     float chk = 0;
     for (int p = 0; p < N; p++) {
@@ -71,7 +91,7 @@ static void run(const Lay *ly) {
     }
     double tot = (now_us() - t0) / 1e3;
     double ms = tot / N;
-    printf("%-19s | %4.2f MB | state %3u KB SRAM %3u KB PSRAM | free SRAM %3u KB | %5.1f tok/s (pos<64 %5.1f, last 64 %5.1f)"
+    printf("%-22s | %4.2f MB | state %3u KB SRAM %3u KB PSRAM | free SRAM %3u KB | %5.1f tok/s (pos<64 %5.1f, last 64 %5.1f)"
            " | ms/tok mat %5.2f gdn %5.2f attn %5.2f head %5.2f other %5.2f%s\n",
            ly->name, mq4_weight_bytes(&M) / 1e6, (unsigned)(M.state_internal / 1024), (unsigned)(M.state_external / 1024),
            (unsigned)(free1 / 1024), 1000.0 / ms, 64000.0 / (t64 / 1e3), 64000.0 / (tlast / 1e3),
@@ -180,8 +200,7 @@ static void bench_task(void *arg) {
     vTaskDelay(pdMS_TO_TICKS(1500));
     pie_probe();
     mq4_now_us = NULL;
-    check_pie(0);
-    check_pie(1);
+    // check_pie(0); check_pie(1);   // PIE vs C: bit-exact on 29 November (layouts-pie.log); slow, off
     bench_math();
     printf("=== layouts start; free internal %u KB, PSRAM %u KB\n",
            (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),

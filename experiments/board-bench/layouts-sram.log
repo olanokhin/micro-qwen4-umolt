@@ -1,0 +1,24 @@
+pie probe 0: 1 2 -2 -3 3 -3 3 0
+pie probe 1: 1 2 -2 -3 3 -3 3 0
+pie probe 2: 27465 27465 27465 27465 -27466 -27466 0 0
+pie probe 3: 32767 32767 32767 32767 -32768 -32768 0 0
+math ns/call: expf 1049, silu 1314, lrintf 353, div 317
+=== layouts start; free internal 362 KB, PSRAM 8189 KB
+5x192 nope             | 1.64 MB | state 179 KB SRAM   0 KB PSRAM | free SRAM 142 KB |  34.0 tok/s (pos<64  35.2, last 64  33.1) | ms/tok mat 17.34 gdn  3.32 attn  1.29 head  5.64 other  1.68
+5x192 h32x3            | 1.50 MB | state  99 KB SRAM   0 KB PSRAM | free SRAM 222 KB |  38.8 tok/s (pos<64  40.4, last 64  37.7) | ms/tok mat 15.44 gdn  1.56 attn  1.29 head  5.64 other  1.68
+5x192 h32x6            | 1.62 MB | state 128 KB SRAM   0 KB PSRAM | free SRAM 193 KB |  35.3 tok/s (pos<64  36.6, last 64  34.4) | ms/tok mat 16.78 gdn  2.79 attn  1.29 head  5.64 other  1.68
+5x192 w448             | 1.64 MB | state 170 KB SRAM   0 KB PSRAM | free SRAM 150 KB |  34.1 tok/s (pos<64  35.2, last 64  33.4) | ms/tok mat 17.34 gdn  3.32 attn  1.16 head  5.64 other  1.68
+5x192 w384             | 1.64 MB | state 162 KB SRAM   0 KB PSRAM | free SRAM 159 KB |  34.3 tok/s (pos<64  35.2, last 64  33.7) | ms/tok mat 17.34 gdn  3.32 attn  1.03 head  5.64 other  1.68
+5x192 h32x3 w384       | 1.50 MB | state  82 KB SRAM   0 KB PSRAM | free SRAM 240 KB |  39.2 tok/s (pos<64  40.4, last 64  38.5) | ms/tok mat 15.44 gdn  1.57 attn  1.04 head  5.64 other  1.68
+12x128 nope            | 1.65 MB | state 277 KB SRAM   0 KB PSRAM | free SRAM  45 KB |  28.5 tok/s (pos<64  29.4, last 64  27.9) | ms/tok mat 20.39 gdn  6.67 attn  1.29 head  3.88 other  2.67
+12x128 h32x2           | 1.47 MB | state 128 KB SRAM   0 KB PSRAM | free SRAM 194 KB |  34.6 tok/s (pos<64  35.9, last 64  33.7) | ms/tok mat 17.73 gdn  3.17 attn  1.29 head  3.88 other  2.69
+12x128 h32x4           | 1.61 MB | state 181 KB SRAM   0 KB PSRAM | free SRAM 142 KB |  29.2 tok/s (pos<64  30.2, last 64  28.6) | ms/tok mat 20.77 gdn  5.43 attn  1.29 head  3.88 other  2.68
+12x128 A@3,7,11 nope   | 1.71 MB | state 279 KB SRAM  96 KB PSRAM | free SRAM  43 KB |  25.9 tok/s (pos<64  28.9, last 64  23.7) | ms/tok mat 21.15 gdn  5.46 attn  5.31 head  3.88 other  2.67
+12x128 A@3,7,11 h32x2  | 1.55 MB | state 221 KB SRAM  32 KB PSRAM | free SRAM 101 KB |  30.9 tok/s (pos<64  34.0, last 64  28.5) | ms/tok mat 18.96 gdn  2.59 attn  4.11 head  3.88 other  2.68
+12x128 A@3,7,11 w384   | 1.71 MB | state 276 KB SRAM  48 KB PSRAM | free SRAM  46 KB |  27.0 tok/s (pos<64  29.1, last 64  25.1) | ms/tok mat 21.13 gdn  5.46 attn  3.71 head  3.88 other  2.67
+6x128                  | 0.98 MB | state 163 KB SRAM   0 KB PSRAM | free SRAM 159 KB |  49.4 tok/s (pos<64  52.3, last 64  47.7) | ms/tok mat 10.36 gdn  3.05 attn  1.30 head  3.88 other  1.44
+9x128 A@4              | 1.32 MB | state 220 KB SRAM   0 KB PSRAM | free SRAM 102 KB |  36.0 tok/s (pos<64  37.4, last 64  35.0) | ms/tok mat 15.53 gdn  4.87 attn  1.30 head  3.88 other  2.09
+12x128 A@6             | 1.65 MB | state 277 KB SRAM   0 KB PSRAM | free SRAM  45 KB |  28.4 tok/s (pos<64  29.3, last 64  27.8) | ms/tok mat 20.39 gdn  6.69 attn  1.30 head  3.88 other  2.75
+12x128 A@5,11          | 1.68 MB | state 262 KB SRAM  64 KB PSRAM | free SRAM  60 KB |  26.7 tok/s (pos<64  29.0, last 64  24.9) | ms/tok mat 20.84 gdn  6.09 attn  3.71 head  3.88 other  2.75
+12x128 A@3,7,11        | 1.71 MB | state 279 KB SRAM  96 KB PSRAM | free SRAM  43 KB |  25.8 tok/s (pos<64  28.8, last 64  23.6) | ms/tok mat 21.15 gdn  5.48 attn  5.33 head  3.88 other  2.75
+4x192                  | 1.40 MB | state 151 KB SRAM   0 KB PSRAM | free SRAM 169 KB |  40.1 tok/s (pos<64  41.9, last 64  38.8) | ms/tok mat 13.93 gdn  2.51 attn  1.30 head  5.64 other  1.43
