@@ -212,13 +212,30 @@ class GatedDeltaNet(nn.Module):
         y = self.norm(y.astype(x.dtype), z)
         return self.out_proj(y.reshape(B, T, self.vd))
 
+    def _project_kernel(self, x, pos):
+        """The same inputs for the fused kernels: conv + story mask + SiLU in one kernel, L2 norm through the fused
+        rms_norm (l2norm(x) = rms_norm(x, eps / D) / sqrt(D)), q carrying the Dk^-0.5 scale, q and k per key head."""
+        from micro_qwen4.gdn_kernel import conv_silu
+        c = self.c
+        B, T, _ = x.shape
+        D = c.gdn_key_dim
+        qkv = conv_silu(self.in_proj_qkv(x), self.conv_weight, pos)
+        q, k, v = mx.split(qkv, [self.kd, 2 * self.kd], axis=-1)
+        q = mx.fast.rms_norm(q.reshape(B, T, c.gdn_key_heads, D).astype(mx.float32), None, 1e-6 / D) * (1.0 / D)
+        k = mx.fast.rms_norm(k.reshape(B, T, c.gdn_key_heads, D).astype(mx.float32), None, 1e-6 / D) * D ** -0.5
+        v = v.reshape(B, T, c.gdn_value_heads, c.gdn_value_dim).astype(mx.float32)
+        beta = mx.sigmoid(self.in_proj_b(x).astype(mx.float32))
+        g = -mx.exp(self.A_log) * nn.softplus(self.in_proj_a(x).astype(mx.float32) + self.dt_bias)
+        g = mx.where((pos == 0)[..., None], RESET_G, g)
+        return q, k, v, g, beta
+
     def __call__(self, x, pos, mask=None, recurrent=False):
+        if self.c.gdn_kernel and not recurrent:
+            from micro_qwen4.gdn_kernel import gdn_fused
+            return self._out(gdn_fused(*self._project_kernel(x, pos)), x)
         q, k, v, g, beta = self._project(x, pos)
         if recurrent:
             y = gdn_recurrent(q, k, v, g, beta)[0]
-        elif self.c.gdn_kernel:
-            from micro_qwen4.gdn_kernel import gdn_fused
-            y = gdn_fused(q * self.c.gdn_key_dim ** -0.5, k, v.astype(mx.float32), g, beta)
         else:
             y = gdn_chunk(q, k, v, g, beta, self.c.chunk_size)
         return self._out(y, x)

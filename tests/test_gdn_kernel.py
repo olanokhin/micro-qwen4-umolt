@@ -70,3 +70,32 @@ def test_full_model_kernel_equals_chunked():
     for name, a in out[False][1].items():
         b = out[True][1][name]
         assert float(mx.max(mx.abs(a - b))) <= 1e-3 * (float(mx.max(mx.abs(a))) + 1e-6), name
+
+
+def test_conv_kernel_equals_ops():
+    """conv + story mask + SiLU kernel: output and gradients (input, weights) equal the MLX ops version."""
+    from micro_qwen4.gdn_kernel import conv_silu
+    from micro_qwen4.model import Config, GatedDeltaNet
+    mx.random.seed(5)
+    layer = GatedDeltaNet(Config(hidden_size=64, gdn_value_heads=2, gdn_key_dim=32, gdn_value_dim=32))
+    B, T, C = 2, 90, layer.conv_dim
+    raw = mx.random.normal((B, T, C))
+    pos = mx.array([[0] + list(range(1, 40)) + [0] + list(range(1, 50)), list(range(T))])
+    w = mx.random.normal((B, T, C))
+    ops = lambda raw, cw: mx.sum(GatedDeltaNet._conv(type("L", (), {"c": layer.c, "conv_weight": cw})(), raw, pos) * w)
+    ker = lambda raw, cw: mx.sum(conv_silu(raw, cw, pos) * w)
+    assert abs(float(ops(raw, layer.conv_weight) - ker(raw, layer.conv_weight))) < 1e-3
+    for a, b in zip(mx.grad(ops, argnums=(0, 1))(raw, layer.conv_weight), mx.grad(ker, argnums=(0, 1))(raw, layer.conv_weight)):
+        assert float(mx.max(mx.abs(a - b))) <= 1e-4 * (float(mx.max(mx.abs(a))) + 1e-6)
+
+
+def test_key_heads_shared():
+    """q, k per key head (one key head for three value heads) = the same heads repeated."""
+    q, k, v, g, beta, w = inputs(B=2, T=80, H=3)
+    q1, k1 = q[:, :, :1], k[:, :, :1]
+    rep = lambda a: mx.repeat(a, 3, axis=2)
+    f1 = lambda q, k: mx.sum(gdn_fused(q * 0.125, k, v, g, beta) * w)
+    fr = lambda q, k: mx.sum(gdn_fused(rep(q) * 0.125, rep(k), v, g, beta) * w)
+    assert abs(float(f1(q1, k1) - fr(q1, k1))) < 1e-3
+    for a, b in zip(mx.grad(f1, argnums=(0, 1))(q1, k1), mx.grad(fr, argnums=(0, 1))(q1, k1)):
+        assert float(mx.max(mx.abs(a - b))) <= 1e-4 * (float(mx.max(mx.abs(a))) + 1e-6)
