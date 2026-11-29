@@ -3,7 +3,8 @@
 # at 30M, 60M, 120M), lr 5e-3 (the sweep's optimum for 5x192, 12x128 and 3x256). One run at a time.
 cd "$(dirname "$0")/.."
 PY=${PY:-python}
-for SHAPE in ${@:-5x192 12x128 3x256}; do
+SHAPES=(${@:-5x192 12x128 3x256})
+for SHAPE in ${=SHAPES}; do
   case $SHAPE in
     5x192)  SET=() ;;
     12x128) SET=(--set hidden_size=128 --set num_layers=12 --set 'full_attention_layers=[6]' --set gdn_value_heads=2
