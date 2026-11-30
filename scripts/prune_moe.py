@@ -52,7 +52,8 @@ def stat_call(self, x):
     probs = mx.softmax(self.gate(x).astype(mx.float32), axis=-1)
     inds = mx.argpartition(-probs, kth=K - 1, axis=-1)[..., :K]
     w = mx.take_along_axis(probs, inds, axis=-1)
-    w = w / mx.sum(w, axis=-1, keepdims=True)
+    if c.norm_topk_prob:
+        w = w / mx.sum(w, axis=-1, keepdims=True)
     ye = self.switch_mlp(x, inds)                                         # [B, T, K, D]
     y = mx.sum(ye * w[..., None].astype(x.dtype), axis=-2)
     if c.shared_expert_size:

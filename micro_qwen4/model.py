@@ -46,6 +46,7 @@ class Config:
     experts_per_token: int = 2
     expert_size: int = 192
     shared_expert_size: int = 0
+    norm_topk_prob: bool = True             # renormalize the picked weights (Qwen); with one active expert this cuts the router off the loss
     router_aux_coef: float = 0.001
     rms_eps: float = 1e-6
     init_std: float = 0.02
@@ -362,7 +363,8 @@ class MoE(nn.Module):
         k = c.experts_per_token
         inds = mx.stop_gradient(mx.argpartition(-probs, kth=k - 1, axis=-1)[..., :k])
         w = mx.take_along_axis(probs, inds, axis=-1)
-        w = w / mx.sum(w, axis=-1, keepdims=True)
+        if c.norm_topk_prob:
+            w = w / mx.sum(w, axis=-1, keepdims=True)
         y = mx.sum(self.switch_mlp(x, inds) * w[..., None].astype(x.dtype), axis=-2)
         if c.shared_expert_size:
             y = y + mx.sigmoid(self.shared_expert_gate(x)) * self.shared_expert(x)
