@@ -21,22 +21,19 @@ static void *a_slow(size_t n) { return track(heap_caps_aligned_alloc(16, (n + 15
 static void *a_none(size_t n) { (void)n; return NULL; }
 static uint64_t now_us(void) { return (uint64_t)esp_timer_get_time(); }
 
-typedef struct { const char *name; int d, L; int full[4]; int nf; int fmt; int nk, inter, rot, hk, nv, win, ne, k, ei, hot, sh, hotkb; } Lay;   // 0: default
+typedef struct { const char *name; int d, L; int full[4]; int nf; int fmt; int nk, inter, rot, hk, nv, win, ne, k, ei, hot, sh, hotkb, voc; } Lay;   // 0: default
 static const Lay lays[] = {
-    // MoE widths (30 November), 5x192, 3 GDN heads 32x32, NoPE: experts in PSRAM (~7-7.8 MB of weights), the shared
-    // expert of the first layers in SRAM within hotkb (the Wi-Fi demo has ~110 KB free)
+    // Vocabulary (30 November): text tokens 2048 / 3072 / 4096 + 32 reserved, tied output layer; 5x192, 3 GDN heads
+    // 32x32, NoPE; dense and the MoE candidate (shared 192 + 24 of 192, 2 active, shared experts in SRAM)
 #define A32 .rot = -1, .hk = 32
 #define B5 .d = 192, .L = 5, .full = {3}, .nf = 1, .fmt = MQ4_STATE_Q16, A32, .nv = 3
-    {.name = "5x192 dense",            B5},
-    {.name = "e16x288 k2",             B5, .ne = 16, .k = 2, .ei = 288},
-    {.name = "s192 e24x192 k2",        B5, .ne = 24, .k = 2, .ei = 192, .sh = 192},
-    {.name = "s192 e24x192 k2 hot",    B5, .ne = 24, .k = 2, .ei = 192, .sh = 192, .hotkb = 100},
-    {.name = "s144 e32x144 k3",        B5, .ne = 32, .k = 3, .ei = 144, .sh = 144},
-    {.name = "s144 e32x144 k3 hot",    B5, .ne = 32, .k = 3, .ei = 144, .sh = 144, .hotkb = 100},
-    {.name = "s128 e32x128 k3",        B5, .ne = 32, .k = 3, .ei = 128, .sh = 128},
-    {.name = "s128 e32x128 k3 hot",    B5, .ne = 32, .k = 3, .ei = 128, .sh = 128, .hotkb = 100},
-    {.name = "s96 e48x96 k5",          B5, .ne = 48, .k = 5, .ei = 96, .sh = 96},
-    {.name = "s96 e48x96 k5 hot",      B5, .ne = 48, .k = 5, .ei = 96, .sh = 96, .hotkb = 100},
+#define MOE .ne = 24, .k = 2, .ei = 192, .sh = 192, .hotkb = 100
+    {.name = "dense v2080",            B5, .voc = 2080},
+    {.name = "dense v3104",            B5, .voc = 3104},
+    {.name = "dense v4128",            B5},
+    {.name = "moe v2080",              B5, MOE, .voc = 2080},
+    {.name = "moe v3104",              B5, MOE, .voc = 3104},
+    {.name = "moe v4128",              B5, MOE},
     {.name = NULL},
     // the SRAM block (29 November, NoPE base): GDN heads 32x32 (3 heads: value width 96, as trained; 6 heads: 192)
     // and the context window (the KV cache of the attention layers)
@@ -87,6 +84,7 @@ static void run(const Lay *ly) {
     if (ly->hk) M.c.dk = M.c.dv = ly->hk;
     if (ly->nv) M.c.nv = ly->nv;
     if (ly->win) M.c.max_pos = ly->win;
+    if (ly->voc) M.c.vocab = ly->voc;
     if (ly->ne) { M.c.n_exp = ly->ne; M.c.top_k = ly->k; M.c.exp_inter = ly->ei; M.c.shared_inter = ly->sh; M.c.norm_topk = 1; }
     size_t free0 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     if (!mq4_build_random(&M, a_slow, 7)) { printf("%-22s | out of PSRAM\n", ly->name); free_all(); return; }

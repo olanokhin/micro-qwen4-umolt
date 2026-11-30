@@ -9,7 +9,9 @@ is the next <|endoftext|>). Windows hold whole stories only; the tail is padded 
 
 Writes: tokenizer.json, train.bin (uint16, windows of 513 tokens: 512 inputs + the last target), train.used.bin (uint16,
 how many of the 513 tokens are real), and the held-out set from the official TinyStoriesV2-GPT4-valid.txt:
-valid.jsonl (whole stories that fit, with their byte counts), meta.json.
+valid.jsonl (whole stories that fit, with their byte counts and their index `i` in the valid file, so models with
+different vocabularies are compared on the same stories: scripts/eval_common.py), meta.json.
+--valid-only rewrites valid.jsonl with the tokenizer already in --out (adds `i` to older sets).
 """
 import argparse, json, time
 from pathlib import Path
@@ -76,15 +78,31 @@ def read_stories(limit, start=0, count=None):
                 yield s
 
 
+def write_valid(tok, out):
+    """The official valid stories that fit a window, with their index in the file."""
+    vdocs = [d.strip() for d in VALID.read_text(encoding="utf-8").split(EOT) if d.strip()]
+    nv = 0
+    with open(out / "valid.jsonl", "w") as f:
+        for i, (s, e) in enumerate(zip(vdocs, tok.encode_batch(vdocs))):
+            if len(e.ids) + 1 <= WIN:
+                f.write(json.dumps({"ids": [0] + e.ids, "bytes": len(s.encode()) + 1, "i": i}) + "\n"); nv += 1
+    return nv, len(vdocs)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--vocab", type=int, default=4096)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--tok-docs", type=int, default=200_000, help="stories used to train the tokenizer")
     p.add_argument("--limit", type=int, default=0, help="only the first N train stories (for quick tests)")
+    p.add_argument("--valid-only", action="store_true", help="only valid.jsonl, with the tokenizer in --out")
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
+    if a.valid_only:
+        nv, total = write_valid(Tokenizer.from_file(str(a.out / "tokenizer.json")), a.out)
+        print(f"valid.jsonl: {nv} of {total} stories fit {WIN}")
+        return
 
     # the tokenizer from the first stories; then the whole file is streamed batch by batch into compact arrays
     # (uint16 tokens): keeping 520M tokens as Python lists took ~19 GB of RAM and crashed the Mac (2026-11-28)
@@ -129,16 +147,11 @@ def main():
     n_tok = int(lengths.sum())
     print(f"packed into {n_win:,} windows, fill {100 * n_tok / (n_win * (WIN + 1)):.1f}%, {time.time() - t0:.0f} s", flush=True)
 
-    vdocs = [d.strip() for d in VALID.read_text(encoding="utf-8").split(EOT) if d.strip()]
-    nv = 0
-    with open(a.out / "valid.jsonl", "w") as f:
-        for s, e in zip(vdocs, tok.encode_batch(vdocs)):
-            if len(e.ids) + 1 <= WIN:
-                f.write(json.dumps({"ids": [0] + e.ids, "bytes": len(s.encode()) + 1}) + "\n"); nv += 1
+    nv, n_valid = write_valid(tok, a.out)
     meta = {"dataset": "TinyStories V2 (GPT-4), official train / valid", "vocab_text": a.vocab, "eot_id": 0,
             "model_vocab": a.vocab + 32, "window": WIN, "train_stories": n_all, "train_docs_kept": int(len(lengths)),
             "train_tokens": n_tok, "train_bytes_kept": kept_bytes, "train_bytes_per_token": kept_bytes / n_tok,
-            "windows": int(n_win), "valid_docs": nv, "valid_docs_total": len(vdocs)}
+            "windows": int(n_win), "valid_docs": nv, "valid_docs_total": n_valid}
     (a.out / "meta.json").write_text(json.dumps(meta, indent=1))
     print(json.dumps(meta), f"\ndone in {time.time() - t0:.0f} s", flush=True)
 
