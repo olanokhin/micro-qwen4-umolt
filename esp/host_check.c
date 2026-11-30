@@ -5,6 +5,8 @@
 //   ./host_check model.f32 gen f32|w4r N TEMP SEED id...   continue the prompt ids by N tokens (TEMP 0: greedy),
 //                                     prints the ids; stops at <|endoftext|> (id 0). scripts/gen_host.py decodes.
 //   ./host_check model.f32 pack out.part   the model part of the board image (W4R), scripts/pack_mq4w.py adds the rest
+//   ./host_check model.f32 bpb f32|w4r docs.bin K J   nats and bytes over the stories K, K+J, K+2J, ... of docs.bin
+//                                     (scripts/bpb_host.py: the board math over the held-out set, in parallel)
 //   ./host_check image.bin img N      the board image as the firmware runs it: reference argmax vs MLX, then N greedy
 //                                     tokens for every prompt (text and ids)
 #include <math.h>
@@ -152,6 +154,28 @@ static int gen(const char *path, int w4r, int N, float temp, unsigned seed, int 
     return 0;
 }
 
+static int bpb(const char *path, int w4r, const char *docs, int k0, int dk) {
+    MQ4Model m; int n; const int *toks; const float *ref;
+    if (load(&m, path, w4r, &n, &toks, &ref) || mq4_init(&m, MQ4_STATE_Q16)) { fprintf(stderr, "cannot load %s\n", path); return 1; }
+    FILE *f = fopen(docs, "rb"); if (!f) return 1;
+    int nd; if (fread(&nd, 4, 1, f) != 1) return 1;
+    double nll = 0; long bytes = 0, ntok = 0; int ids[1024];
+    for (int k = 0; k < nd; k++) {
+        int hb[2]; if (fread(hb, 4, 2, f) != 2 || hb[1] > 1024 || fread(ids, 4, hb[1], f) != (size_t)hb[1]) return 1;
+        if (k < k0 || (k - k0) % dk) continue;
+        for (int p = 0; p < hb[1]; p++) {
+            const float *lg = mq4_step(&m, ids[p], p);
+            int y = p + 1 < hb[1] ? ids[p + 1] : 0;
+            float mx = lg[argmax(lg, m.c.vocab)]; double z = 0;
+            for (int i = 0; i < m.c.vocab; i++) z += exp((double)lg[i] - mx);
+            nll += log(z) + mx - lg[y];
+        }
+        bytes += hb[0]; ntok += hb[1];
+    }
+    printf("%.6f %ld %ld\n", nll, bytes, ntok);
+    return 0;
+}
+
 static void *alloc_plain(size_t n) { return malloc(n); }
 
 static int img(const char *path, int N) {
@@ -190,6 +214,7 @@ int main(int argc, char **argv) {
         printf("%s: model part %.2f MB (rc %d)\n", argv[3], sz / 1e6, rc);
         return rc != 0;
     }
+    if (argc >= 7 && !strcmp(argv[2], "bpb")) return bpb(argv[1], !strcmp(argv[3], "w4r"), argv[4], atoi(argv[5]), atoi(argv[6]));
     if (argc >= 4 && !strcmp(argv[2], "img")) return img(argv[1], atoi(argv[3]));
     if (argc >= 2 && !strcmp(argv[1], "bench")) return bench();
     if (argc >= 8 && !strcmp(argv[2], "gen"))

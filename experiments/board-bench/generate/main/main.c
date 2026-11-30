@@ -30,8 +30,10 @@ static float urand(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; 
 static int sample(const float *lg, int V, float temp) {
     if (temp <= 0) return argmax(lg, V);
     static float p[8192];
-    float mx = lg[argmax(lg, V)], z = 0;
-    for (int i = 0; i < V; i++) z += p[i] = expf((lg[i] - mx) / temp);
+    // the engine's exp and one multiply instead of expf and a division per token (expf ~1060 ns, division ~320 ns
+    // on the board: 4128 tokens cost ~6 ms per step); tokens below e^-20 of the best get no probability
+    float mx = lg[argmax(lg, V)], z = 0, it = 1.0f / temp;
+    for (int i = 0; i < V; i++) { float t = (lg[i] - mx) * it; z += p[i] = t < -20.0f ? 0.0f : mq4_exp(t); }
     float r = urand() * z;
     for (int i = 0; i < V; i++) if ((r -= p[i]) <= 0) return i;
     return V - 1;

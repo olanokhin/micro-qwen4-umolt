@@ -1,7 +1,7 @@
 ESP-ROM:esp32s3-20210327
 Build:Mar 27 2021
 rst:0x15 (USB_UART_CHIP_RESET),boot:0x8 (SPI_FAST_FLASH_BOOT)
-Saved PC:0x40041a7c
+Saved PC:0x40041a79
 SPIWP:0xee
 mode:DIO, clock div:1
 load:0x3fce2820,len:0x19fc
@@ -27,10 +27,10 @@ I (30) boot:  2 factory          factory app      00 00 00010000 00200000
 I (30) boot:  3 model            Unknown data     01 40 00210000 00df0000
 I (31) boot: End of partition table
 I (31) esp_image: segment 0: paddr=00010020 vaddr=3c020020 size=09d80h ( 40320) map
-I (38) esp_image: segment 1: paddr=00019da8 vaddr=3fc92000 size=02d78h ( 11640) load
+I (37) esp_image: segment 1: paddr=00019da8 vaddr=3fc92000 size=02d78h ( 11640) load
 I (40) esp_image: segment 2: paddr=0001cb28 vaddr=40374000 size=034f0h ( 13552) load
-I (43) esp_image: segment 3: paddr=00020020 vaddr=42000020 size=1b134h (110900) map
-I (60) esp_image: segment 4: paddr=0003b15c vaddr=403774f0 size=0aaf0h ( 43760) load
+I (43) esp_image: segment 3: paddr=00020020 vaddr=42000020 size=1b214h (111124) map
+I (60) esp_image: segment 4: paddr=0003b23c vaddr=403774f0 size=0aaf0h ( 43760) load
 I (74) boot: Loaded app from partition at offset 0x10000
 I (74) boot: Disabling RNG early entropy source...
 I (75) octal_psram: vendor id    : 0x0d (AP)
@@ -41,7 +41,7 @@ I (76) octal_psram: Latency      : 0x01 (Fixed)
 I (77) octal_psram: VCC          : 0x01 (3V)
 I (77) octal_psram: SRF          : 0x01 (Fast Refresh)
 I (77) octal_psram: BurstType    : 0x01 (Hybrid Wrap)
-I (78) octal_psram: BurstLen     : 0x01 (32 Byte)
+I (77) octal_psram: BurstLen     : 0x01 (32 Byte)
 I (78) octal_psram: Readlatency  : 0x02 (10 cycles@Fixed)
 I (78) octal_psram: DriveStrength: 0x00 (1/1)
 I (79) MSPI Timing: PSRAM timing tuning index: 5
@@ -49,13 +49,13 @@ I (79) esp_psram: Found 8MB PSRAM device
 I (79) esp_psram: Speed: 80MHz
 I (80) cpu_start: Multicore app
 I (365) esp_psram: SPI SRAM memory test OK
-I (374) cpu_start: Pro cpu start user code
+I (373) cpu_start: Pro cpu start user code
 I (374) cpu_start: cpu freq: 240000000 Hz
 I (374) app_init: Application information:
 I (374) app_init: Project name:     generate
-I (374) app_init: App version:      b269eba-dirty
-I (374) app_init: Compile time:     Nov 30 2026 14:23:38
-I (374) app_init: ELF file SHA256:  b45f6bca1...
+I (374) app_init: App version:      52efbe3-dirty
+I (374) app_init: Compile time:     Nov 30 2026 14:46:33
+I (374) app_init: ELF file SHA256:  f98391f54...
 I (375) app_init: ESP-IDF:          v5.3.2-dirty
 I (375) efuse_init: Min chip rev:     v0.0
 I (375) efuse_init: Max chip rev:     v0.99 
@@ -65,7 +65,7 @@ I (375) heap_init: At 3FC9F5F8 len 0004A118 (296 KiB): RAM
 I (376) heap_init: At 3FCE9710 len 00005724 (21 KiB): RAM
 I (376) heap_init: At 3FCF0000 len 00008000 (32 KiB): DRAM
 I (376) heap_init: At 600FE100 len 00001EE8 (7 KiB): RTCRAM
-I (377) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (376) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
 I (377) spi_flash: detected chip: boya
 I (377) spi_flash: flash io: qio
 I (377) sleep: Configure to isolate all GPIO pins in sleep state
@@ -104,5 +104,5 @@ Then, Amy had an idea. She asked her friends to help her climb the tree. They al
 Once upon a time|, in a big forest, there was a small bug. The small bug loved to crawl. When it crawled, it was very proud. The small bug wanted to show everyone how brave it was.
 One day, the small bug found a shiny thing. It was a small, red thing. The small bug was very happy. It took the shiny thing to its friends. The other bugs were scared and ran away. The small bug felt very proud.
 The small bug showed the shiny thing to all its friends. All the bugs learned that it is nice to be kind and helpful. They all lived happily in the big forest. The small bug felt proud and happy. The small bug could now display its shiny things to the other bugs.
-[148 tokens in 4.7 s: 31.6 tok/s; prompt 5 tokens, context 153]
+[148 tokens in 4.1 s: 36.3 tok/s; prompt 5 tokens, context 153]
 === generate done

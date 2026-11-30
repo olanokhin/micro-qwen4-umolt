@@ -168,6 +168,7 @@ static inline float frecip(float y) {
     return r;
 }
 static inline float sigm(float x) { return frecip(1.0f + fexp(-x)); }
+float mq4_exp(float x) { return fexp(x); }
 static inline float silu(float x) { return x * frecip(1.0f + fexp(-x)); }
 static inline float softplus(float x) { return x > 20.0f ? x : log1pf(expf(x)); }
 static void l2norm(float *x, int n) {

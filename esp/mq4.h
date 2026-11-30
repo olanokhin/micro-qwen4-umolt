@@ -70,6 +70,7 @@ extern void *(*mq4_alloc_slow)(size_t n);
 int mq4_init(MQ4Model *m, int state_fmt);
 void mq4_reset(MQ4Model *m);             // clear the state (a new story); pos 0 also resets it
 float *mq4_step(MQ4Model *m, int token, int pos);
+float mq4_exp(float x);                  // the engine's fast exp (board: ~16x faster than expf)
 
 // Profiling: microseconds per part, accumulated over calls (if mq4_now_us is set).
 enum { MQ4P_MAT, MQ4P_GDN, MQ4P_ATTN, MQ4P_HEAD, MQ4P_OTHER, MQ4P_N };
