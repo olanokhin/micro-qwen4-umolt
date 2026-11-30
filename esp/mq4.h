@@ -19,6 +19,10 @@ typedef struct {
     int shared_inter, norm_topk;         // MoE: shared expert width (0: none, sigmoid-gated), renormalize the picked weights
     float theta, eps;
     int full[MQ4_MAXL];                  // 1: full attention layer, 0: GDN
+    // n-gram layer (micro_qwen4/model.py NGram) before layer ng_layer when ng_n > 0: for every order and hash head
+    // one row of ng_dim numbers; rows per head of each order (powers of two); ng_pad: context before the story start
+    // is <|endoftext|>; ng_sqrt: gate sigmoid(sign sqrt|s|); ng_conv: taps of the dilated conv (0: none)
+    int ng_n, ng_order[4], ng_rows[4], ng_heads, ng_dim, ng_layer, ng_pad, ng_sqrt, ng_conv;
 } MQ4Config;
 
 // y = W x, W: [out][in]. bits 4 (W4R): q4 [out][in/32][16] nibbles (u = q + 8; low nibbles are inputs 0..15 of a
@@ -55,6 +59,14 @@ typedef struct {
     const float *final_norm;
     MQ4Layer L[MQ4_MAXL];
     int state_fmt;
+    // n-gram layer: the table, rows in the order of the orders, then the hash heads. f32 [rows][dim] (host), or int8
+    // [rows][dim] with a scale per table (order and head) and column, ng_scale [tables][dim]: in memory (ng_tab_q) or
+    // read with mq4_ng_read (board: straight from flash). Key and value [dim][tables·ng_dim], norms (effective),
+    // conv [dim][ng_conv]
+    const float *ng_tab_f, *ng_scale; const int8_t *ng_tab_q;
+    MQ4Mat ng_key, ng_value;
+    const float *ng_hnorm, *ng_knorm, *ng_cnorm, *ng_conv_w;
+    int32_t ng_hist[8]; float *ng_chist, *ng_e, *ng_k, *ng_v; int8_t *ng_row;
     // work buffers
     float *x, *xn, *y, *hb, *qkv, *att, *logits, *scores, *gdn_out, *kv, *delta, *ey;
     int8_t *xq, *qq, *wq, *xq2;
@@ -73,7 +85,9 @@ float *mq4_step(MQ4Model *m, int token, int pos);
 float mq4_exp(float x);                  // the engine's fast exp (board: ~16x faster than expf)
 
 // Profiling: microseconds per part, accumulated over calls (if mq4_now_us is set).
-enum { MQ4P_MAT, MQ4P_GDN, MQ4P_ATTN, MQ4P_HEAD, MQ4P_OTHER, MQ4P_N };
+enum { MQ4P_MAT, MQ4P_GDN, MQ4P_ATTN, MQ4P_HEAD, MQ4P_OTHER, MQ4P_NGRAM, MQ4P_N };
+// n-gram rows from outside memory: copy n bytes at offset off of the int8 table into dst; 0 on success. NULL: ng_tab_q.
+extern int (*mq4_ng_read)(size_t off, void *dst, size_t n);
 extern uint64_t mq4_prof_us[MQ4P_N];
 extern uint64_t (*mq4_now_us)(void);
 extern int mq4_pie;                      // board: 1 uses the PIE vector kernels (built with MQ_PIE)

@@ -10,6 +10,7 @@ uint64_t (*mq4_now_us)(void) = NULL;
 int mq4_pie = 1;
 int mq4_pie_rows = 1;
 int mq4_moe_force0 = 0;
+int (*mq4_ng_read)(size_t off, void *dst, size_t n) = NULL;
 
 static void *heap_a16(size_t n) {
     void *p = NULL;
@@ -233,6 +234,17 @@ int mq4_init(MQ4Model *m, int state_fmt) {
             L->conv_hist = state_alloc((size_t)(c->conv_k - 1) * C * 4);
             L->S_scale = state_alloc(c->nv * 4); L->S_max = state_alloc(c->nv * 4);
             if (!L->S || !L->conv_hist || !L->S_scale || !L->S_max) return -3;
+        }
+    }
+    if (c->ng_n) {
+        int W = c->ng_n * c->ng_heads * c->ng_dim, dil = 0;
+        for (int o = 0; o < c->ng_n; o++) if (c->ng_order[o] > dil) dil = c->ng_order[o];
+        m->ng_e = work_alloc(W * 4); m->ng_k = work_alloc(c->dim * 4); m->ng_v = work_alloc(c->dim * 4);
+        m->ng_row = work_alloc(c->ng_dim + 16);
+        if (!m->ng_e || !m->ng_k || !m->ng_v || !m->ng_row) return -4;
+        if (c->ng_conv) {
+            m->ng_chist = state_alloc((size_t)(c->ng_conv - 1) * dil * c->dim * 4);
+            if (!m->ng_chist) return -4;
         }
     }
     m->state_internal = g_fast; m->state_external = g_slow;
@@ -580,6 +592,62 @@ static void moe_mlp(MQ4Model *m, MQ4Layer *L, uint64_t *t) {
     }
 }
 
+// ---- n-gram layer (model.py NGram, ngram_rows): the same 32-bit hash, rows read from the table, gate, optional conv
+static const uint32_t NG_MIX[4] = {0x9E3779B1u, 0x85EBCA77u, 0xC2B2AE3Du, 0x27D4EB2Fu};
+static const uint32_t NG_HEAD[4] = {0x165667B1u, 0xD3A2646Du, 0xFD7046C5u, 0xB55A4F09u};
+
+static void ngram_step(MQ4Model *m, int token, int pos) {
+    MQ4Config *c = &m->c;
+    int d = c->dim, D = c->ng_dim, tab = 0, dil = 0;
+    if (pos == 0) memset(m->ng_hist, 0, sizeof m->ng_hist);
+    memmove(m->ng_hist + 1, m->ng_hist, 7 * sizeof m->ng_hist[0]);
+    m->ng_hist[0] = token;                             // ng_hist[j]: the token j back (0 before the story start)
+    size_t off = 0;
+    for (int o = 0; o < c->ng_n; o++) {
+        int n = c->ng_order[o], R = c->ng_rows[o], bits = 0;
+        if (n > dil) dil = n;
+        while ((1 << bits) < R) bits++;
+        int ok = c->ng_pad || pos >= n;
+        uint32_t h0 = (uint32_t)token * NG_MIX[0];
+        for (int j = 1; j < n; j++) h0 ^= (uint32_t)(pos >= j ? m->ng_hist[j] : 0) * NG_MIX[j];
+        h0 ^= h0 >> 15;
+        for (int h = 0; h < c->ng_heads; h++, tab++, off += R) {
+            float *e = m->ng_e + tab * D;
+            if (!ok) { memset(e, 0, D * 4); continue; }
+            size_t r = off + ((h0 * NG_HEAD[h]) >> (32 - bits));
+            if (m->ng_tab_f) { memcpy(e, m->ng_tab_f + r * D, D * 4); continue; }
+            const int8_t *q = m->ng_tab_q + r * D;
+            if (mq4_ng_read) { mq4_ng_read(r * D, m->ng_row, D); q = m->ng_row; }
+            const float *sc = m->ng_scale + tab * D;
+            for (int i = 0; i < D; i++) e[i] = q[i] * sc[i];
+        }
+    }
+    matmul(m, m->ng_k, &m->ng_key, m->ng_e);
+    matmul(m, m->ng_v, &m->ng_value, m->ng_e);
+    rmsnorm(m->xn, m->x, m->ng_hnorm, d, c->eps);
+    rmsnorm(m->ng_k, m->ng_k, m->ng_knorm, d, c->eps);
+    float s = 0;
+    for (int i = 0; i < d; i++) s += m->xn[i] * m->ng_k[i];
+    s /= sqrtf((float)d);
+    if (c->ng_sqrt) s = s < 0 ? -sqrtf(fmaxf(-s, 1e-6f)) : sqrtf(fmaxf(s, 1e-6f));
+    float g = sigm(s);
+    for (int i = 0; i < d; i++) m->ng_v[i] *= g;
+    if (c->ng_conv) {                                  // ring of the last (K-1)·dil normed values, slot = pos % len
+        int K = c->ng_conv, len = (K - 1) * dil;
+        float *vn = m->ey;
+        rmsnorm(vn, m->ng_v, m->ng_cnorm, d, c->eps);
+        for (int i = 0; i < d; i++) {
+            const float *w = m->ng_conv_w + (size_t)i * K;
+            float acc = vn[i] * w[K - 1];
+            for (int j = 1; j < K; j++)
+                if (pos >= j * dil) acc += m->ng_chist[(size_t)((pos - j * dil) % len) * d + i] * w[K - 1 - j];
+            m->ng_v[i] += silu(acc);
+        }
+        memcpy(m->ng_chist + (size_t)(pos % len) * d, vn, d * 4);
+    }
+    for (int i = 0; i < d; i++) m->x[i] += m->ng_v[i];
+}
+
 float *mq4_step(MQ4Model *m, int token, int pos) {
     MQ4Config *c = &m->c;
     int d = c->dim;
@@ -601,6 +669,7 @@ float *mq4_step(MQ4Model *m, int token, int pos) {
     PROF_ADD(MQ4P_OTHER, t);
     for (int l = 0; l < c->layers; l++) {
         MQ4Layer *L = &m->L[l];
+        if (c->ng_n && l == c->ng_layer) { ngram_step(m, token, pos); PROF_ADD(MQ4P_NGRAM, t); }
         rmsnorm(m->xn, m->x, L->in_norm, d, c->eps);
         PROF_ADD(MQ4P_OTHER, t);
         if (c->full[l]) attn_step(m, L, pos, &t, cs, sn);

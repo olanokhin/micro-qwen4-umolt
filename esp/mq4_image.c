@@ -2,8 +2,8 @@
 #include <string.h>
 #include "mq4_image.h"
 
-#define VER 1
-#define HDR_INTS 19
+#define VER 2
+#define HDR_INTS 34
 
 typedef struct { FILE *f; const uint8_t *img; size_t len, off; int err; } W;
 
@@ -62,6 +62,13 @@ static int walk(W *w, MQ4Model *m, void *(*alloc)(size_t)) {
             mat(w, &L->gate_up, 2 * c->inter, d); mat(w, &L->down, d, c->inter);
         }
     }
+    if (c->ng_n && !w->err) {                         // the n-gram layer; the table itself is a separate file
+        int T = c->ng_n * c->ng_heads, D = c->ng_dim;
+        vec(w, &m->ng_scale, (size_t)T * D);
+        mat(w, &m->ng_key, d, T * D); mat(w, &m->ng_value, d, T * D);
+        vec(w, &m->ng_hnorm, d); vec(w, &m->ng_knorm, d);
+        if (c->ng_conv) { vec(w, &m->ng_cnorm, d); vec(w, &m->ng_conv_w, (size_t)d * c->ng_conv); }
+    }
     pad(w);
     return w->err;
 }
@@ -70,7 +77,9 @@ int mq4_image_write(const MQ4Model *m, FILE *f) {
     const MQ4Config *c = &m->c;
     int32_t h[4 + HDR_INTS] = {0, VER, 0, 0, c->vocab, c->dim, c->layers, c->inter, c->nk, c->nv, c->dk, c->dv, c->conv_k,
                                c->heads, c->kv_heads, c->hd, c->rot, c->max_pos, c->n_exp, c->top_k, c->exp_inter,
-                               c->shared_inter, c->norm_topk};
+                               c->shared_inter, c->norm_topk, c->ng_n, c->ng_order[0], c->ng_order[1], c->ng_order[2],
+                               c->ng_order[3], c->ng_rows[0], c->ng_rows[1], c->ng_rows[2], c->ng_rows[3], c->ng_heads,
+                               c->ng_dim, c->ng_layer, c->ng_pad, c->ng_sqrt, c->ng_conv};
     memcpy(h, "MQ4W", 4);
     float fl[2] = {c->theta, c->eps};
     int32_t full[MQ4_MAXL];
@@ -96,6 +105,9 @@ int mq4_image_load(MQ4Model *m, const uint8_t *img, size_t len, MQ4Extras *x, vo
     c->dv = g[7]; c->conv_k = g[8]; c->heads = g[9]; c->kv_heads = g[10]; c->hd = g[11]; c->rot = g[12];
     c->max_pos = g[13]; c->n_exp = g[14]; c->top_k = g[15]; c->exp_inter = g[16]; c->shared_inter = g[17];
     c->norm_topk = g[18];
+    c->ng_n = g[19];
+    for (int o = 0; o < 4; o++) { c->ng_order[o] = g[20 + o]; c->ng_rows[o] = g[24 + o]; }
+    c->ng_heads = g[28]; c->ng_dim = g[29]; c->ng_layer = g[30]; c->ng_pad = g[31]; c->ng_sqrt = g[32]; c->ng_conv = g[33];
     const float *fl = (const float *)(g + HDR_INTS); c->theta = fl[0]; c->eps = fl[1];
     const int32_t *full = (const int32_t *)(fl + 2);
     for (int l = 0; l < MQ4_MAXL; l++) c->full[l] = full[l];

@@ -135,3 +135,23 @@ size_t mq4_weight_bytes(const MQ4Model *m) {
     }
     return n + (size_t)m->emb.out * m->emb.in / 2 + (size_t)m->emb.out * 4;
 }
+
+void mq4_quant_ngram(MQ4Model *m) {
+    const MQ4Config *c = &m->c;
+    int D = c->ng_dim, tab = 0;
+    size_t rows = 0;
+    for (int o = 0; o < c->ng_n; o++) rows += (size_t)c->ng_rows[o] * c->ng_heads;
+    int8_t *q = malloc(rows * D); float *sc = malloc((size_t)c->ng_n * c->ng_heads * D * 4);
+    size_t r0 = 0;
+    for (int o = 0; o < c->ng_n; o++)
+        for (int h = 0; h < c->ng_heads; h++, tab++, r0 += c->ng_rows[o]) {
+            for (int i = 0; i < D; i++) {
+                float amax = 0;
+                for (size_t r = r0; r < r0 + c->ng_rows[o]; r++) { float a = fabsf(m->ng_tab_f[r * D + i]); if (a > amax) amax = a; }
+                sc[tab * D + i] = amax / 127.0f + 1e-12f;
+            }
+            for (size_t r = r0; r < r0 + c->ng_rows[o]; r++)
+                for (int i = 0; i < D; i++) q[r * D + i] = (int8_t)lrintf(m->ng_tab_f[r * D + i] / sc[tab * D + i]);
+        }
+    m->ng_tab_q = q; m->ng_scale = sc; m->ng_tab_f = NULL;
+}

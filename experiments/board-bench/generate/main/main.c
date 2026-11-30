@@ -3,6 +3,9 @@
 // internal SRAM (as the layouts bench), decode state and work buffers to SRAM while it lasts. One core, no Wi-Fi.
 // Prints: the reference check (argmax vs MLX on the tokens of a validation story), then a greedy story for every
 // prompt in the image and one sampled story, with tokens per second. Compare with: host_check image.bin img 200.
+// N-gram layer: the int8 table sits in the "ngram" partition and is read in place. Speed of prompt 0 (greedy) with
+// the layer off (speed only, the text is not the model's), the table mapped into the address space (rows through the
+// flash cache, shared with PSRAM) and read with esp_partition_read (no cache), then a profile per part.
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -18,6 +21,9 @@
 #define N_GEN 200
 
 static MQ4Model M;
+static const esp_partition_t *NG;
+static int ng_read(size_t off, void *dst, size_t n) { return esp_partition_read(NG, off, dst, n) != ESP_OK; }
+static uint64_t now_us(void) { return esp_timer_get_time(); }
 static MQ4Extras X;
 static void *a_fast(size_t n) { return heap_caps_aligned_alloc(16, (n + 15) & ~15u, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
 static void *a_slow(size_t n) { return heap_caps_aligned_alloc(16, (n + 15) & ~15u, MALLOC_CAP_SPIRAM); }
@@ -39,10 +45,10 @@ static int sample(const float *lg, int V, float temp) {
     return V - 1;
 }
 
-static void story(int k, float temp) {
+static double story(int k, float temp, const char *mode) {
     int pos = 0; const float *lg = NULL;
     for (int i = 0; i < X.prompt_len[k]; i++) lg = mq4_step(&M, X.prompt[k][i], pos++);
-    printf("--- prompt %d, %s\n", k, temp > 0 ? "sampled, temperature 0.8" : "greedy");
+    printf("--- prompt %d, %s%s%s\n", k, temp > 0 ? "sampled, temperature 0.8" : "greedy", mode ? ", " : "", mode ? mode : "");
     for (int i = 1; i < X.prompt_len[k]; i++) { int l; const uint8_t *s = mq4_token_bytes(&X, X.prompt[k][i], &l); fwrite(s, 1, l, stdout); }
     printf("|");
     int n = 0; uint64_t t0 = esp_timer_get_time();
@@ -55,6 +61,7 @@ static void story(int k, float temp) {
     }
     double dt = (esp_timer_get_time() - t0) / 1e6;
     printf("\n[%d tokens in %.1f s: %.1f tok/s; prompt %d tokens, context %d]\n", n, dt, n / dt, (int)X.prompt_len[k], pos);
+    return n / dt;
 }
 
 static void gen_task(void *arg) {
@@ -98,11 +105,42 @@ static void gen_task(void *arg) {
            (unsigned)(hot / 1024), (unsigned)(M.state_internal / 1024), (unsigned)(M.state_external / 1024),
            (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
            (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+    const void *ng_map = NULL;
+    if (M.c.ng_n) {
+        NG = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x41, "ngram");
+        size_t rows = 0;
+        for (int o = 0; o < M.c.ng_n; o++) rows += (size_t)M.c.ng_rows[o] * M.c.ng_heads;
+        esp_partition_mmap_handle_t mh;
+        if (!NG || esp_partition_mmap(NG, 0, rows * M.c.ng_dim, ESP_PARTITION_MMAP_DATA, &ng_map, &mh) != ESP_OK) {
+            printf("no n-gram table in the ngram partition\n"); vTaskDelete(NULL); return;
+        }
+        M.ng_tab_q = ng_map;
+        printf("n-gram layer: orders %d (+%d), %d heads, rows of %d, table %.2f MB mapped from flash%s%s\n",
+               M.c.ng_order[0], M.c.ng_n > 1 ? M.c.ng_order[1] : 0, M.c.ng_heads, M.c.ng_dim, rows * M.c.ng_dim / 1e6,
+               M.c.ng_sqrt ? ", sqrt gate" : "", M.c.ng_conv ? ", conv" : "");
+    }
     int agree = 0;
     for (int p = 0; p < X.n_ref; p++) agree += argmax(mq4_step(&M, X.ref[p], p), M.c.vocab) == X.ref_argmax[p];
     printf("reference: argmax agrees with MLX %d/%d\n", agree, X.n_ref);
-    for (int k = 0; k < X.n_prompts; k++) story(k, 0);
-    story(0, 0.8f);
+    if (M.c.ng_n) {
+        int keep = M.c.ng_n;
+        M.c.ng_n = 0; double off = story(0, 0, "n-gram layer off (speed only)"); M.c.ng_n = keep;
+        double map = story(0, 0, "table mapped");
+        mq4_ng_read = ng_read; double rd = story(0, 0, "table via esp_partition_read"); mq4_ng_read = NULL;
+        memset(mq4_prof_us, 0, sizeof mq4_prof_us); mq4_now_us = now_us;
+        int pos = 0, n = 0; const float *lg = NULL;
+        for (int i = 0; i < X.prompt_len[0]; i++) lg = mq4_step(&M, X.prompt[0][i], pos++);
+        memset(mq4_prof_us, 0, sizeof mq4_prof_us);
+        for (; n < N_GEN; n++) { int t = argmax(lg, M.c.vocab); if (!t) break; lg = mq4_step(&M, t, pos++); }
+        mq4_now_us = NULL;
+        static const char *nm[MQ4P_N] = {"matrices", "GDN", "attention", "output", "other", "n-gram"};
+        printf("profile, table mapped, us per token over %d tokens:", n);
+        for (int i = 0; i < MQ4P_N; i++) printf(" %s %.0f", nm[i], (double)mq4_prof_us[i] / n);
+        printf("\nspeed: layer off %.1f, table mapped %.1f (%+.1f%%), esp_partition_read %.1f (%+.1f%%) tok/s\n",
+               off, map, 100 * (map / off - 1), rd, 100 * (rd / off - 1));
+    }
+    for (int k = 0; k < X.n_prompts; k++) story(k, 0, NULL);
+    story(0, 0.8f, NULL);
     printf("=== generate done\n");
     vTaskDelete(NULL);
 }

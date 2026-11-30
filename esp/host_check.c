@@ -40,6 +40,12 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
         const int32_t *mo = take(5 * 4);
         c->n_exp = mo[0]; c->top_k = mo[1]; c->exp_inter = mo[2]; c->shared_inter = mo[3]; c->norm_topk = mo[4];
     }
+    if (ver >= 3) {
+        const int32_t *g = take(15 * 4);
+        c->ng_n = g[0];
+        for (int o = 0; o < 4; o++) { c->ng_order[o] = g[1 + o]; c->ng_rows[o] = g[5 + o]; }
+        c->ng_heads = g[9]; c->ng_dim = g[10]; c->ng_layer = g[11]; c->ng_pad = g[12]; c->ng_sqrt = g[13]; c->ng_conv = g[14];
+    }
     int d = c->dim, kd = c->nk * c->dk, vd = c->nv * c->dv, C = 2 * kd + vd;
     m->emb = mat(c->vocab, d); m->final_norm = vec(d);
     for (int l = 0; l < c->layers; l++) {
@@ -78,6 +84,17 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
         if (w4r) {
             L->mix_in = mq4_quant_w4r(&L->mix_in); L->mix_out = mq4_quant_w4r(&L->mix_out);
             if (!c->n_exp) { L->gate_up = mq4_quant_w4r(&L->gate_up); L->down = mq4_quant_w4r(&L->down); }
+        }
+    }
+    if (c->ng_n) {
+        size_t rows = 0; int T = c->ng_n * c->ng_heads, D = c->ng_dim, W = T * D;
+        for (int o = 0; o < c->ng_n; o++) rows += (size_t)c->ng_rows[o] * c->ng_heads;
+        m->ng_tab_f = vec(rows * D);
+        m->ng_key = mat(d, W); m->ng_value = mat(d, W); m->ng_hnorm = vec(d); m->ng_knorm = vec(d);
+        if (c->ng_conv) { m->ng_cnorm = vec(d); m->ng_conv_w = vec((size_t)d * c->ng_conv); }
+        if (w4r) {                                     // the board table: int8, a scale per table and column
+            m->ng_key = mq4_quant_w4r(&m->ng_key); m->ng_value = mq4_quant_w4r(&m->ng_value);
+            mq4_quant_ngram(m);
         }
     }
     if (w4r) m->emb = mq4_quant_w4r(&m->emb);
@@ -184,6 +201,13 @@ static int img(const char *path, int N) {
     uint8_t *b = alloc16(n); if (fread(b, 1, n, f) != n) return 1; fclose(f);
     MQ4Model m; MQ4Extras x;
     int rc = mq4_image_load(&m, b, n, &x, alloc_plain);
+    if (!rc && m.c.ng_n) {                             // the table next to the image, as the board's ngram partition
+        char p[1024]; snprintf(p, sizeof p, "%s.ngram", path);
+        FILE *g = fopen(p, "rb"); if (!g) { fprintf(stderr, "no %s\n", p); return 1; }
+        fseek(g, 0, SEEK_END); size_t gn = ftell(g); fseek(g, 0, SEEK_SET);
+        int8_t *t = malloc(gn); if (fread(t, 1, gn, g) != gn) return 1; fclose(g);
+        m.ng_tab_q = t;
+    }
     if (rc || mq4_init(&m, MQ4_STATE_Q16)) { fprintf(stderr, "image load failed: %d\n", rc); return 1; }
     int agree = 0;
     for (int p = 0; p < x.n_ref; p++) agree += argmax(mq4_step(&m, x.ref[p], p), m.c.vocab) == x.ref_argmax[p];
@@ -212,6 +236,14 @@ int main(int argc, char **argv) {
         FILE *f = fopen(argv[3], "wb+"); if (!f) return 1;
         int rc = mq4_image_write(&m, f); long sz = ftell(f); fclose(f);
         printf("%s: model part %.2f MB (rc %d)\n", argv[3], sz / 1e6, rc);
+        if (m.c.ng_n) {
+            size_t rows = 0;
+            for (int o = 0; o < m.c.ng_n; o++) rows += (size_t)m.c.ng_rows[o] * m.c.ng_heads;
+            char p[1024]; snprintf(p, sizeof p, "%s.ngram", argv[3]);
+            FILE *g = fopen(p, "wb"); if (!g) return 1;
+            fwrite(m.ng_tab_q, 1, rows * m.c.ng_dim, g); fclose(g);
+            printf("%s: n-gram table %.2f MB\n", p, rows * m.c.ng_dim / 1e6);
+        }
         return rc != 0;
     }
     if (argc >= 7 && !strcmp(argv[2], "bpb")) return bpb(argv[1], !strcmp(argv[3], "w4r"), argv[4], atoi(argv[5]), atoi(argv[6]));
