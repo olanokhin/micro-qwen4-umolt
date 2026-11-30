@@ -48,6 +48,13 @@ class Config:
     shared_expert_size: int = 0
     norm_topk_prob: bool = True             # renormalize the picked weights (Qwen); with one active expert this cuts the router off the loss
     router_aux_coef: float = 0.001
+    # n-gram layer (plan, V5; DeepSeek Engram, simplified): hashed tables of n-gram embeddings, read before layer
+    # ngram_layer and added to the residual through a gate from the hidden state. None: no layer.
+    ngram_orders: list | None = None       # e.g. [2, 3]
+    ngram_rows: list | None = None         # rows per hash head for each order (powers of two), e.g. [65536, 131072]
+    ngram_heads: int = 2                   # hash heads per order (different hashes, separate rows)
+    ngram_dim: int = 16                    # width of a row
+    ngram_layer: int = 1
     rms_eps: float = 1e-6
     init_std: float = 0.02
 
@@ -374,6 +381,55 @@ class MoE(nn.Module):
         return y
 
 
+_NG_MIX = [0x9E3779B1, 0x85EBCA77, 0xC2B2AE3D, 0x27D4EB2F]   # per position in the n-gram (odd)
+_NG_HEAD = [0x165667B1, 0xD3A2646D, 0xFD7046C5, 0xB55A4F09]  # per hash head (odd)
+
+
+def ngram_rows(tokens, pos, n, R, head):
+    """Row (in [0, R)) of the n-gram ending at every token, and whether it exists: the n tokens are in the same story
+    and none is <|endoftext|> (pos >= n). tokens, pos: int arrays [B, T]; same hash in C (esp/mq4.c)."""
+    t = tokens.astype(mx.uint32)
+    c = t * _NG_MIX[0]
+    for j in range(1, n):
+        prev = mx.concatenate([mx.zeros_like(t[:, :j]), t[:, :-j]], axis=1)
+        c = c ^ (prev * _NG_MIX[j])
+    c = (c ^ (c >> 15)) * _NG_HEAD[head]
+    bits = R.bit_length() - 1
+    return (c >> (32 - bits)).astype(mx.int32), pos >= n
+
+
+class NGram(nn.Module):
+    """Hashed n-gram memory: for every order and hash head, one row of the table; the rows of a token are joined,
+    projected to the hidden size (value) and gated by the match of the hidden state with a key projection."""
+
+    def __init__(self, c: Config):
+        super().__init__()
+        self.c = c
+        assert all(r & (r - 1) == 0 for r in c.ngram_rows), "rows must be powers of two"
+        self.offsets, off = [], 0
+        for n, R in zip(c.ngram_orders, c.ngram_rows):
+            for h in range(c.ngram_heads):
+                self.offsets.append((n, R, h, off)); off += R
+        self.table = nn.Embedding(off, c.ngram_dim)
+        width = len(self.offsets) * c.ngram_dim
+        self.value = nn.Linear(width, c.hidden_size, bias=False)
+        self.key = nn.Linear(width, c.hidden_size, bias=False)
+        self.hnorm = RMSNorm(c.hidden_size, c.rms_eps)
+        self.knorm = RMSNorm(c.hidden_size, c.rms_eps)
+
+    def memory(self, tokens, pos):
+        parts = []
+        for n, R, head, off in self.offsets:
+            r, ok = ngram_rows(tokens, pos, n, R, head)
+            parts.append(self.table(r + off) * ok[..., None].astype(self.table.weight.dtype))
+        return mx.concatenate(parts, axis=-1)
+
+    def __call__(self, h, tokens, pos, e=None):
+        e = (self.memory(tokens, pos) if e is None else e).astype(h.dtype)
+        g = mx.sigmoid(mx.sum(self.hnorm(h) * self.knorm(self.key(e)), axis=-1, keepdims=True) / self.c.hidden_size ** 0.5)
+        return h + g * self.value(e)
+
+
 class Block(nn.Module):
     def __init__(self, c: Config, kind: str):
         super().__init__()
@@ -399,6 +455,8 @@ class Model(nn.Module):
         self.embed_tokens = nn.Embedding(c.vocab_size, c.hidden_size)
         self.layers = [Block(c, t) for t in c.layer_types()]
         self.norm = RMSNorm(c.hidden_size, c.rms_eps)
+        if c.ngram_orders:
+            self.ngram = NGram(c)
 
     @staticmethod
     def doc_mask(pos):
@@ -411,7 +469,9 @@ class Model(nn.Module):
     def __call__(self, tokens, pos, recurrent=False):
         h = self.embed_tokens(tokens)
         mask = self.doc_mask(pos) if "full" in self.c.layer_types() else None
-        for layer in self.layers:
+        for i, layer in enumerate(self.layers):
+            if self.c.ngram_orders and i == self.c.ngram_layer:
+                h = self.ngram(h, tokens, pos)
             h = layer(h, pos, mask, recurrent)
         return self.embed_tokens.as_linear(self.norm(h))
 
@@ -419,7 +479,17 @@ class Model(nn.Module):
         """One token at a time (generation and checks): token, pos are ints; caches is a list of dicts."""
         t = mx.array([[token]]); p = mx.array([[pos]])
         h = self.embed_tokens(t)
-        for layer, cache in zip(self.layers, caches):
+        if self.c.ngram_orders:                            # the last tokens of the story, for the n-gram rows
+            hist = caches[0].setdefault("ngram_hist", [])
+            if pos == 0:
+                hist.clear()
+            hist.append(token)
+            nmax = max(self.c.ngram_orders)
+            del hist[:-nmax]
+            th = mx.array([[0] * (nmax - len(hist)) + hist]); ph = mx.array([[pos - nmax + 1 + i for i in range(nmax)]])
+        for i, (layer, cache) in enumerate(zip(self.layers, caches)):
+            if self.c.ngram_orders and i == self.c.ngram_layer:
+                h = self.ngram(h, None, None, e=self.ngram.memory(th, ph)[:, -1:])
             h = layer.step(h, p, cache)
         return self.embed_tokens.as_linear(self.norm(h))[0, -1]
 

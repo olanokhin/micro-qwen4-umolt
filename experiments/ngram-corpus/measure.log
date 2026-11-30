@@ -1,0 +1,16 @@
+500,000 windows, 240,374,219 real tokens
+
+2-grams (18 s): 237,876,087 occurrences, 1,206,260 distinct (32% seen once); distinct by corpus size: 16M tok 0.40M, 64M tok 0.72M, 256M tok 1.21M
+  coverage by the most frequent K: 16K 81.0%, 64K 93.5%, 256K 98.6%, 1024K 99.9%, 4096K 100.0%
+  clean occurrences in a hashed table: 64K x1 86.8%, 64K x2 92.9%, 64K x4 95.7%, 256K x1 95.0%, 256K x2 98.2%, 256K x4 99.2%, 1024K x1 98.6%, 1024K x2 99.8%, 1024K x4 100.0%
+  held-out occurrences seen in training: 99.8% (4+ times: 99.5%)
+
+3-grams (33 s): 236,627,022 occurrences, 10,849,688 distinct (52% seen once); distinct by corpus size: 16M tok 2.19M, 64M tok 5.02M, 256M tok 10.85M
+  coverage by the most frequent K: 16K 47.6%, 64K 63.8%, 256K 78.8%, 1024K 90.0%, 4096K 96.8%
+  clean occurrences in a hashed table: 64K x1 57.3%, 64K x2 64.9%, 64K x4 70.2%, 256K x1 72.1%, 256K x2 79.3%, 256K x4 83.7%, 1024K x1 84.5%, 1024K x2 90.2%, 1024K x4 93.3%
+  held-out occurrences seen in training: 97.5% (4+ times: 94.5%)
+
+4-grams (54 s): 235,377,957 occurrences, 36,606,844 distinct (66% seen once); distinct by corpus size: 16M tok 5.12M, 64M tok 14.10M, 256M tok 36.61M
+  coverage by the most frequent K: 16K 27.8%, 64K 39.5%, 256K 53.2%, 1024K 67.5%, 4096K 80.5%
+  clean occurrences in a hashed table: 64K x1 35.4%, 64K x2 41.0%, 64K x4 45.2%, 256K x1 48.0%, 256K x2 54.6%, 256K x4 59.3%, 1024K x1 61.8%, 1024K x2 68.7%, 1024K x4 73.4%
+  held-out occurrences seen in training: 89.5% (4+ times: 81.2%)
