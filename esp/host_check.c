@@ -2,6 +2,11 @@
 //   ./host_check model.f32            f32 weights, f32 and int16 state: logits must match Model.step closely
 //   ./host_check model.f32 w4r        the same with W4R weights (quantized here): close, not exact
 //   ./host_check bench                random W4R layouts, tok/s on this Mac (sanity of the board bench code)
+//   ./host_check model.f32 gen f32|w4r N TEMP SEED id...   continue the prompt ids by N tokens (TEMP 0: greedy),
+//                                     prints the ids; stops at <|endoftext|> (id 0). scripts/gen_host.py decodes.
+//   ./host_check model.f32 pack out.part   the model part of the board image (W4R), scripts/pack_mq4w.py adds the rest
+//   ./host_check image.bin img N      the board image as the firmware runs it: reference argmax vs MLX, then N greedy
+//                                     tokens for every prompt (text and ids)
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,6 +14,7 @@
 #include <time.h>
 #include "mq4.h"
 #include "mq4_build.h"
+#include "mq4_image.h"
 
 static uint8_t *buf; static size_t blen, boff;
 static const void *take(size_t n) { if (boff + n > blen) { fprintf(stderr, "file too short\n"); exit(1); } const void *p = buf + boff; boff += n; return p; }
@@ -123,8 +129,71 @@ static int bench(void) {
     return 0;
 }
 
+static int gen(const char *path, int w4r, int N, float temp, unsigned seed, int np, char **ids) {
+    MQ4Model m; int n; const int *toks; const float *ref;
+    if (load(&m, path, w4r, &n, &toks, &ref) || mq4_init(&m, MQ4_STATE_Q16)) { fprintf(stderr, "cannot load %s\n", path); return 1; }
+    srand(seed);
+    int pos = 0, tok = 0; const float *lg = NULL;
+    for (int i = 0; i < np; i++) lg = mq4_step(&m, tok = atoi(ids[i]), pos++);
+    float *p = malloc(m.c.vocab * sizeof(float));
+    for (int t = 0; t < N && pos < m.c.max_pos; t++) {
+        if (temp <= 0) tok = argmax(lg, m.c.vocab);
+        else {
+            float mx = lg[argmax(lg, m.c.vocab)]; double z = 0;
+            for (int i = 0; i < m.c.vocab; i++) z += p[i] = expf((lg[i] - mx) / temp);
+            double r = (double)rand() / RAND_MAX * z; tok = m.c.vocab - 1;
+            for (int i = 0; i < m.c.vocab; i++) if ((r -= p[i]) <= 0) { tok = i; break; }
+        }
+        printf("%d ", tok); fflush(stdout);
+        if (tok == 0) break;
+        lg = mq4_step(&m, tok, pos++);
+    }
+    printf("\n"); free(p);
+    return 0;
+}
+
+static void *alloc_plain(size_t n) { return malloc(n); }
+
+static int img(const char *path, int N) {
+    FILE *f = fopen(path, "rb"); if (!f) return 1;
+    fseek(f, 0, SEEK_END); size_t n = ftell(f); fseek(f, 0, SEEK_SET);
+    uint8_t *b = alloc16(n); if (fread(b, 1, n, f) != n) return 1; fclose(f);
+    MQ4Model m; MQ4Extras x;
+    int rc = mq4_image_load(&m, b, n, &x, alloc_plain);
+    if (rc || mq4_init(&m, MQ4_STATE_Q16)) { fprintf(stderr, "image load failed: %d\n", rc); return 1; }
+    int agree = 0;
+    for (int p = 0; p < x.n_ref; p++) agree += argmax(mq4_step(&m, x.ref[p], p), m.c.vocab) == x.ref_argmax[p];
+    printf("reference: argmax agrees with MLX %d/%d\n", agree, x.n_ref);
+    for (int k = 0; k < x.n_prompts; k++) {
+        int pos = 0, tok = 0; const float *lg = NULL;
+        for (int i = 0; i < x.prompt_len[k]; i++) lg = mq4_step(&m, tok = x.prompt[k][i], pos++);
+        printf("--- prompt %d\n", k);
+        for (int i = 1; i < x.prompt_len[k]; i++) { int l; const uint8_t *s = mq4_token_bytes(&x, x.prompt[k][i], &l); fwrite(s, 1, l, stdout); }
+        printf("|");
+        for (int t = 0; t < N && pos < m.c.max_pos; t++) {
+            tok = argmax(lg, m.c.vocab);
+            if (tok == 0) break;
+            int l; const uint8_t *s = mq4_token_bytes(&x, tok, &l); fwrite(s, 1, l, stdout);
+            lg = mq4_step(&m, tok, pos++);
+        }
+        printf("\n");
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc >= 4 && !strcmp(argv[2], "pack")) {
+        MQ4Model m; int n; const int *toks; const float *ref;
+        if (load(&m, argv[1], 1, &n, &toks, &ref)) return 1;
+        FILE *f = fopen(argv[3], "wb+"); if (!f) return 1;
+        int rc = mq4_image_write(&m, f); long sz = ftell(f); fclose(f);
+        printf("%s: model part %.2f MB (rc %d)\n", argv[3], sz / 1e6, rc);
+        return rc != 0;
+    }
+    if (argc >= 4 && !strcmp(argv[2], "img")) return img(argv[1], atoi(argv[3]));
     if (argc >= 2 && !strcmp(argv[1], "bench")) return bench();
+    if (argc >= 8 && !strcmp(argv[2], "gen"))
+        return gen(argv[1], !strcmp(argv[3], "w4r"), atoi(argv[4]), atof(argv[5]), atoi(argv[6]), argc - 7, argv + 7);
     if (argc < 2) { fprintf(stderr, "usage: %s model.f32 [w4r] | bench\n", argv[0]); return 2; }
     return check(argv[1], argc > 2 && !strcmp(argv[2], "w4r"));
 }

@@ -1,0 +1,108 @@
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x15 (USB_UART_CHIP_RESET),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x40041a7c
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x19fc
+load:0x403c8700,len:0x4
+load:0x403c8704,len:0xde4
+load:0x403cb700,len:0x3174
+entry 0x403c8930
+I (26) boot: ESP-IDF v5.3.2-dirty 2nd stage bootloader
+I (27) boot: compile time Nov 30 2026 14:23:22
+I (27) boot: Multicore bootloader
+I (27) boot: chip revision: v0.2
+I (27) boot: efuse block revision: v1.4
+I (28) qio_mode: Enabling default flash chip QIO
+I (28) boot.esp32s3: Boot SPI Speed : 80MHz
+I (28) boot.esp32s3: SPI Mode       : QIO
+I (28) boot.esp32s3: SPI Flash Size : 16MB
+I (28) boot: Enabling RNG early entropy source...
+I (29) boot: Partition Table:
+I (29) boot: ## Label            Usage          Type ST Offset   Length
+I (29) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (30) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (30) boot:  2 factory          factory app      00 00 00010000 00200000
+I (30) boot:  3 model            Unknown data     01 40 00210000 00df0000
+I (31) boot: End of partition table
+I (31) esp_image: segment 0: paddr=00010020 vaddr=3c020020 size=09d80h ( 40320) map
+I (38) esp_image: segment 1: paddr=00019da8 vaddr=3fc92000 size=02d78h ( 11640) load
+I (40) esp_image: segment 2: paddr=0001cb28 vaddr=40374000 size=034f0h ( 13552) load
+I (43) esp_image: segment 3: paddr=00020020 vaddr=42000020 size=1b134h (110900) map
+I (60) esp_image: segment 4: paddr=0003b15c vaddr=403774f0 size=0aaf0h ( 43760) load
+I (74) boot: Loaded app from partition at offset 0x10000
+I (74) boot: Disabling RNG early entropy source...
+I (75) octal_psram: vendor id    : 0x0d (AP)
+I (76) octal_psram: dev id       : 0x02 (generation 3)
+I (76) octal_psram: density      : 0x03 (64 Mbit)
+I (76) octal_psram: good-die     : 0x01 (Pass)
+I (76) octal_psram: Latency      : 0x01 (Fixed)
+I (77) octal_psram: VCC          : 0x01 (3V)
+I (77) octal_psram: SRF          : 0x01 (Fast Refresh)
+I (77) octal_psram: BurstType    : 0x01 (Hybrid Wrap)
+I (78) octal_psram: BurstLen     : 0x01 (32 Byte)
+I (78) octal_psram: Readlatency  : 0x02 (10 cycles@Fixed)
+I (78) octal_psram: DriveStrength: 0x00 (1/1)
+I (79) MSPI Timing: PSRAM timing tuning index: 5
+I (79) esp_psram: Found 8MB PSRAM device
+I (79) esp_psram: Speed: 80MHz
+I (80) cpu_start: Multicore app
+I (365) esp_psram: SPI SRAM memory test OK
+I (374) cpu_start: Pro cpu start user code
+I (374) cpu_start: cpu freq: 240000000 Hz
+I (374) app_init: Application information:
+I (374) app_init: Project name:     generate
+I (374) app_init: App version:      b269eba-dirty
+I (374) app_init: Compile time:     Nov 30 2026 14:23:38
+I (374) app_init: ELF file SHA256:  b45f6bca1...
+I (375) app_init: ESP-IDF:          v5.3.2-dirty
+I (375) efuse_init: Min chip rev:     v0.0
+I (375) efuse_init: Max chip rev:     v0.99 
+I (375) efuse_init: Chip rev:         v0.2
+I (375) heap_init: Initializing. RAM available for dynamic allocation:
+I (375) heap_init: At 3FC9F5F8 len 0004A118 (296 KiB): RAM
+I (376) heap_init: At 3FCE9710 len 00005724 (21 KiB): RAM
+I (376) heap_init: At 3FCF0000 len 00008000 (32 KiB): DRAM
+I (376) heap_init: At 600FE100 len 00001EE8 (7 KiB): RTCRAM
+I (377) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+I (377) spi_flash: detected chip: boya
+I (377) spi_flash: flash io: qio
+I (377) sleep: Configure to isolate all GPIO pins in sleep state
+I (378) sleep: Enable automatic switching of GPIO sleep configuration
+I (378) main_task: Started on CPU0
+I (388) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (388) main_task: Calling app_main()
+I (388) main_task: Returned from app_main()
+
+=== micro-qwen4 generate; free internal 336 KB, PSRAM 8189 KB
+image 7.93 MB read from flash in 0.8 s
+model: vocab 4128, 5 x 192, 24 experts of 192 (2 active) + shared 192; shared experts in SRAM: 1 layers, 56 KB; state 99 KB SRAM, 0 KB PSRAM; free internal 133 KB, PSRAM 443 KB
+reference: argmax agrees with MLX 47/60
+--- prompt 0, greedy
+Once upon a time|, there was a little girl named Sue. Sue loved to play with her toys. One day, she found a big box of makeup. Sue was very happy and wanted to play with the makeup.
+Sue started to play with the makeup. She put on red lips and blue lips. But then, something unexpected happened. The makeup made her face look funny. Sue was surprised and didn't know what to do. She looked at her face and saw that her face was red.
+Sue decided to wash her face with soap and water. She scrubbed and scrubbed until her face was all clean. Then, she put on a big smile on her face. Sue was very happy and played with her new makeup all day long.
+[152 tokens in 4.0 s: 38.1 tok/s; prompt 5 tokens, context 157]
+--- prompt 1, greedy
+Tom and his dog went to the park| with Mom. They saw many kids playing with a ball. Tom wanted to play with the ball too, but Mom said no. She said it was too big and too fast.
+"Can we play with the ball, Mom?" Tom asked.
+"No, Tom, you have to stay with me. The park is not a place to play. You have to stay with me. The park is a place where you can play with the ball. You can play with the ball, but you have to stay with me. Do you understand?" Mom said.
+Tom nodded. He understood. He liked the park. He liked the park. He liked the swings, the slide, and the sandbox. He liked the slide, the sandbox, and the sandbox. He liked the slide, the sandbox, and the sandbox. He liked the slide, the sandbox, and the sandbox. He liked the slide, the sandbox, and the sandbox. He liked the slide, the sandbox, and the sandbox. He liked
+[200 tokens in 5.3 s: 37.9 tok/s; prompt 9 tokens, context 209]
+--- prompt 2, greedy
+One day, a little bird| named Tim was flying in the sky. He saw a big tree with a lot of fruit. Tim wanted to eat the fruit, but it was too high for him to reach. He saw a big rock and thought, "I can use this rock to get the fruit."
+Tim tried to fly up to the tree, but he was too small. He tried again and again, but he could not reach the fruit. Tim felt sad and sat on the rock. He thought, "How can I get the fruit?" He saw a big rock near the tree. Tim had an idea. He would push the rock to the tree.
+Tim pushed the rock with all his strength. The rock moved a little bit, but it was still too high. Tim tried again and again, but he could not reach the fruit. He felt very sad. Then, a big wind came and blew the rock away. Tim was happy again. He flew up to the tree and picked the fruit. Tim
+[200 tokens in 5.3 s: 37.9 tok/s; prompt 7 tokens, context 207]
+--- prompt 3, greedy
+The sun was hot and| the day was dry. A little girl named Amy was playing in the park with her friends. She saw a big tree with lots of leaves. Amy wanted to climb the tree, but her friends said no.
+Amy was sad and asked her friends why she could not climb the tree. Her friends said, "We are too small to climb the tree. We are too small." Amy was upset and didn't know what to do.
+Then, Amy had an idea. She asked her friends to help her climb the tree. They all held hands and climbed the tree together. When they reached the top, they saw a beautiful view. Amy was happy and thanked her friends for helping her. They all played together and had a fun day.
+[148 tokens in 3.9 s: 38.0 tok/s; prompt 6 tokens, context 154]
+--- prompt 0, sampled, temperature 0.8
+Once upon a time|, in a big forest, there was a small bug. The small bug loved to crawl. When it crawled, it was very proud. The small bug wanted to show everyone how brave it was.
+One day, the small bug found a shiny thing. It was a small, red thing. The small bug was very happy. It took the shiny thing to its friends. The other bugs were scared and ran away. The small bug felt very proud.
+The small bug showed the shiny thing to all its friends. All the bugs learned that it is nice to be kind and helpful. They all lived happily in the big forest. The small bug felt proud and happy. The small bug could now display its shiny things to the other bugs.
+[148 tokens in 4.7 s: 31.6 tok/s; prompt 5 tokens, context 153]
+=== generate done
