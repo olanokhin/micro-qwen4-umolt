@@ -119,6 +119,8 @@ def main():
     ap.add_argument("--branch-shapes", default="sqrt", help="decay shapes tried at every branch point: linear, sqrt (1 - sqrt)")
     ap.add_argument("--decay-shape", default="sqrt", choices=["linear", "sqrt"], help="decay shape of the main run")
     ap.add_argument("--weight-decay", type=float, default=0.1)
+    ap.add_argument("--cache-gb", type=float, default=1.0,
+                    help="MLX buffer cache limit: without it the cache kept ~7 GB on top of 2.4 GB in use (18 GB laptop)")
     ap.add_argument("--opt", choices=["adamw", "muon"], default="adamw",
                     help="muon: Muon (micro_qwen4/muon.py) for the hidden matrices of the mixers and MLPs / experts; "
                          "embeddings, norms, the conv, the MoE router and gates stay on AdamW")
@@ -132,6 +134,7 @@ def main():
     ap.add_argument("--dtype", choices=["float32", "bfloat16"], default="bfloat16",
                     help="forward/backward precision; master weights and AdamW are always fp32")
     a = ap.parse_args()
+    mx.set_cache_limit(int(a.cache_gb * 2**30))
     a.out.mkdir(parents=True, exist_ok=True)
 
     cfg = Config()
