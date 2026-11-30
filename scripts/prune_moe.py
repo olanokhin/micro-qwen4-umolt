@@ -32,11 +32,40 @@ ap.add_argument("--stat-docs", type=int, default=2000, help="held-out stories fo
 ap.add_argument("--eval-docs", type=int, default=5000, help="held-out stories for bpb (as train.py's final)")
 ap.add_argument("--finetune", type=float, default=0, help="tokens of the short training after pruning (0: none)")
 ap.add_argument("--ft-lr", type=float, default=1e-3)
+ap.add_argument("--ft-only", action="store_true",
+                help="only step 3, from the weights and prune.json an earlier run saved (a fresh process: the pruned "
+                     "models of step 2 stay in memory otherwise, and the training next to them ran out of RAM)")
 a = ap.parse_args()
 out = a.run / "prune"; out.mkdir(exist_ok=True)
 
 cfgd = json.loads((a.run / "config.json").read_text())
 fields = Config.__dataclass_fields__
+
+
+def finetune(table, base_bpb):
+    py = sys.executable
+    for row in table:                                                    # the first row (no pruning) is the control
+        keep = row["keep"]; ft = out / f"ft-keep{keep}"
+        c2 = json.loads((out / f"keep{keep}.config.json").read_text())
+        sets = [f"{k}={json.dumps(v) if not isinstance(v, str) else v}" for k, v in c2.items()
+                if k in fields and v is not None and not isinstance(v, (list, dict))]
+        cmd = [py, "scripts/train.py", "--data", str(a.data), "--out", str(ft), "--tokens", str(a.finetune),
+               "--lr", str(a.ft_lr), "--warmup", "20", "--decay-frac", "1.0", "--eval-every", "1e12",
+               "--init", str(out / f"keep{keep}.safetensors"), "--seed", "100"]
+        for s_ in sets: cmd += ["--set", s_]
+        lay = c2.get("full_attention_layers")
+        if lay is not None: cmd += ["--set", f"full_attention_layers={json.dumps(lay)}"]
+        subprocess.run(cmd, check=True, stdout=open(str(ft) + ".log", "w"), stderr=subprocess.STDOUT)
+        row["bpb_ft"] = json.loads((ft / "eval.json").read_text())["bpb"]
+        print(f"keep {keep:2d}: after {a.finetune / 1e6:.0f}M tokens of training bpb {row['bpb_ft']:.4f} "
+              f"({row['bpb_ft'] / base_bpb * 100 - 100:+.2f}%)", flush=True)
+        (out / "prune.json").write_text(json.dumps({"base_bpb": base_bpb, "finetune_tokens": a.finetune, "rows": table}, indent=1))
+
+
+if a.ft_only:
+    pj = json.loads((out / "prune.json").read_text())
+    finetune(pj["rows"], pj["base_bpb"])
+    sys.exit(0)
 cfg = Config(**{k: v for k, v in cfgd.items() if k in fields})
 E, K = cfg.num_experts, cfg.experts_per_token
 model = Model(cfg); model.load_weights(str(a.run / "model.safetensors")); mx.eval(model.parameters())
@@ -139,22 +168,8 @@ for keep in [int(v) for v in a.keep.split(",")]:
     table.append(row)
 (out / "prune.json").write_text(json.dumps({"base_bpb": base_bpb, "rows": table}, indent=1))
 
-# ---- 3. short finetune of the REAP-pruned models
+# ---- 3. short finetune of the REAP-pruned models (in this process only when there is memory to spare: --ft-only)
 if a.finetune:
-    py = sys.executable
-    for row in table:                                                    # the first row (no pruning) is the control
-        keep = row["keep"]; ft = out / f"ft-keep{keep}"
-        c2 = json.loads((out / f"keep{keep}.config.json").read_text())
-        sets = [f"{k}={json.dumps(v) if not isinstance(v, str) else v}" for k, v in c2.items()
-                if k in fields and v is not None and not isinstance(v, (list, dict))]
-        cmd = [py, "scripts/train.py", "--data", str(a.data), "--out", str(ft), "--tokens", str(a.finetune),
-               "--lr", str(a.ft_lr), "--warmup", "20", "--decay-frac", "1.0", "--eval-every", "1e12",
-               "--init", str(out / f"keep{keep}.safetensors"), "--seed", "100"]
-        for s_ in sets: cmd += ["--set", s_]
-        lay = c2.get("full_attention_layers")
-        if lay is not None: cmd += ["--set", f"full_attention_layers={json.dumps(lay)}"]
-        subprocess.run(cmd, check=True, stdout=open(str(ft) + ".log", "w"), stderr=subprocess.STDOUT)
-        row["bpb_ft"] = json.loads((ft / "eval.json").read_text())["bpb"]
-        print(f"keep {keep:2d}: after {a.finetune / 1e6:.0f}M tokens of training bpb {row['bpb_ft']:.4f} "
-              f"({row['bpb_ft'] / base_bpb * 100 - 100:+.2f}%)", flush=True)
-    (out / "prune.json").write_text(json.dumps({"base_bpb": base_bpb, "finetune_tokens": a.finetune, "rows": table}, indent=1))
+    del model, moes, params
+    mx.clear_cache()
+    finetune(table, base_bpb)
