@@ -55,6 +55,12 @@ class Config:
     ngram_heads: int = 2                   # hash heads per order (different hashes, separate rows)
     ngram_dim: int = 16                    # width of a row
     ngram_layer: int = 1
+    # parts of the original recipe (Qwen3.8-Flash-Next PLE layer; off = the simplified layer of the first grid)
+    ngram_pad: bool = False                # missing context before the story start is <|endoftext|> (else no row)
+    ngram_sqrt_gate: bool = False          # gate = sigmoid(sign(s) sqrt|s|) of the match s (else sigmoid(s))
+    ngram_conv: int = 0                    # kernel of the short depthwise conv on the gated value (dilation = the
+                                           # largest order, SiLU, zero init, added); 0: none
+    ngram_muon: bool = False               # key and value projections on Muon (scripts/train.py), else AdamW
     rms_eps: float = 1e-6
     init_std: float = 0.02
 
@@ -385,17 +391,20 @@ _NG_MIX = [0x9E3779B1, 0x85EBCA77, 0xC2B2AE3D, 0x27D4EB2F]   # per position in t
 _NG_HEAD = [0x165667B1, 0xD3A2646D, 0xFD7046C5, 0xB55A4F09]  # per hash head (odd)
 
 
-def ngram_rows(tokens, pos, n, R, head):
+def ngram_rows(tokens, pos, n, R, head, pad=False):
     """Row (in [0, R)) of the n-gram ending at every token, and whether it exists: the n tokens are in the same story
-    and none is <|endoftext|> (pos >= n). tokens, pos: int arrays [B, T]; same hash in C (esp/mq4.c)."""
+    and none is <|endoftext|> (pos >= n). pad: tokens before the story start count as <|endoftext|> (id 0) and every
+    n-gram exists, as in the original. tokens, pos: int arrays [B, T]; same hash in C (esp/mq4.c)."""
     t = tokens.astype(mx.uint32)
     c = t * _NG_MIX[0]
     for j in range(1, n):
         prev = mx.concatenate([mx.zeros_like(t[:, :j]), t[:, :-j]], axis=1)
+        if pad:
+            prev = mx.where(pos >= j, prev, 0)
         c = c ^ (prev * _NG_MIX[j])
     c = (c ^ (c >> 15)) * _NG_HEAD[head]
     bits = R.bit_length() - 1
-    return (c >> (32 - bits)).astype(mx.int32), pos >= n
+    return (c >> (32 - bits)).astype(mx.int32), (pos >= 0) if pad else (pos >= n)
 
 
 class NGram(nn.Module):
@@ -416,18 +425,48 @@ class NGram(nn.Module):
         self.key = nn.Linear(width, c.hidden_size, bias=False)
         self.hnorm = RMSNorm(c.hidden_size, c.rms_eps)
         self.knorm = RMSNorm(c.hidden_size, c.rms_eps)
+        if c.ngram_conv:
+            self.cnorm = RMSNorm(c.hidden_size, c.rms_eps)
+            self.conv_weight = mx.zeros((c.hidden_size, c.ngram_conv))   # [:, K-1] the current token, as the GDN conv
+            self.dil = max(c.ngram_orders)
 
     def memory(self, tokens, pos):
         parts = []
         for n, R, head, off in self.offsets:
-            r, ok = ngram_rows(tokens, pos, n, R, head)
+            r, ok = ngram_rows(tokens, pos, n, R, head, self.c.ngram_pad)
             parts.append(self.table(r + off) * ok[..., None].astype(self.table.weight.dtype))
         return mx.concatenate(parts, axis=-1)
 
-    def __call__(self, h, tokens, pos, e=None):
+    def __call__(self, h, tokens, pos, e=None, cache=None, p=None):
+        """Full pass (tokens, pos [B, T]) or one token (e: its memory, cache: a dict, p: its position)."""
         e = (self.memory(tokens, pos) if e is None else e).astype(h.dtype)
-        g = mx.sigmoid(mx.sum(self.hnorm(h) * self.knorm(self.key(e)), axis=-1, keepdims=True) / self.c.hidden_size ** 0.5)
-        return h + g * self.value(e)
+        s = mx.sum(self.hnorm(h) * self.knorm(self.key(e)), axis=-1, keepdims=True) / self.c.hidden_size ** 0.5
+        if self.c.ngram_sqrt_gate:
+            s = mx.sign(s) * mx.sqrt(mx.maximum(mx.abs(s), 1e-6))
+        v = mx.sigmoid(s) * self.value(e)
+        if self.c.ngram_conv:
+            v = v + self._conv(self.cnorm(v), pos, cache, p)
+        return h + v
+
+    def _conv(self, x, pos, cache, p):
+        """Causal depthwise conv with dilation dil, SiLU; taps do not cross into the previous story."""
+        K, d = self.c.ngram_conv, self.dil
+        w = self.conv_weight.astype(x.dtype)
+        out = x * w[:, K - 1]
+        if cache is None:
+            for j in range(1, K):
+                xs = mx.pad(x, [(0, 0), (j * d, 0), (0, 0)])[:, :-j * d]
+                out = out + mx.where((pos >= j * d)[..., None], xs, 0) * w[:, K - 1 - j]
+            return nn.silu(out)
+        hist = cache.setdefault("ngram_conv", [])
+        if p == 0:
+            hist.clear()
+        for j in range(1, K):
+            if p >= j * d:
+                out = out + hist[-j * d] * w[:, K - 1 - j]
+        hist.append(x)
+        del hist[:-(K - 1) * d]
+        return nn.silu(out)
 
 
 class Block(nn.Module):
@@ -489,7 +528,7 @@ class Model(nn.Module):
             th = mx.array([[0] * (nmax - len(hist)) + hist]); ph = mx.array([[pos - nmax + 1 + i for i in range(nmax)]])
         for i, (layer, cache) in enumerate(zip(self.layers, caches)):
             if self.c.ngram_orders and i == self.c.ngram_layer:
-                h = self.ngram(h, None, None, e=self.ngram.memory(th, ph)[:, -1:])
+                h = self.ngram(h, None, None, e=self.ngram.memory(th, ph)[:, -1:], cache=caches[0], p=pos)
             h = layer.step(h, p, cache)
         return self.embed_tokens.as_linear(self.norm(h))[0, -1]
 

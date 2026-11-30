@@ -160,13 +160,17 @@ def main():
             return a.lr * (step + 1) / a.warmup
         return a.lr * decay_factor(1.0 - min(1.0, (end - step) / max(dsteps, 1)), a.decay_shape)
 
-    decay = lambda path, w: w.ndim >= 2 and "conv_weight" not in path
+    # the n-gram table on Adam without weight decay (as the original): a row gets a gradient only when its n-gram is
+    # in the batch, and decay at every step would wipe the rare ones
+    decay = lambda path, w: w.ndim >= 2 and "conv_weight" not in path and not path.startswith("ngram.table")
     flat = dict(tree_flatten(model.parameters()))
     adam_d = optim.AdamW(a.lr, betas=[0.9, 0.95], weight_decay=a.weight_decay)
     adam_n = optim.AdamW(a.lr, betas=[0.9, 0.95], weight_decay=0.0)
     if a.opt == "muon":
         from micro_qwen4.muon import Muon
         def muon_part(path, w):                     # hidden matrices: mixers, dense MLPs, experts, shared experts
+            if cfg.ngram_muon and path in ("ngram.key.weight", "ngram.value.weight"):
+                return True
             return (w.ndim >= 2 and (".mixer." in path or ".mlp." in path) and "conv_weight" not in path
                     and not path.endswith("mlp.gate.weight") and not path.endswith("shared_expert_gate.weight"))
         muon_lr = a.muon_lr or a.lr

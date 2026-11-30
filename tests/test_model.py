@@ -68,8 +68,14 @@ def positions(tokens, eot=0):
 
 
 def test_model_paths_agree_and_stories_are_isolated():
-    for kw in ({}, {"num_experts": 4, "experts_per_token": 2, "expert_size": 32, "shared_expert_size": 32}):
+    ng = {"ngram_orders": [2, 3], "ngram_rows": [64, 128], "ngram_heads": 2, "ngram_dim": 8}
+    for kw in ({}, {"num_experts": 4, "experts_per_token": 2, "expert_size": 32, "shared_expert_size": 32}, ng,
+               {**ng, "ngram_pad": True, "ngram_sqrt_gate": True, "ngram_conv": 4}):
         m = small_model(**kw)
+        if kw.get("ngram_orders"):                   # tables and conv big enough to matter
+            m.ngram.table.weight = mx.random.normal(m.ngram.table.weight.shape)
+            if kw.get("ngram_conv"):
+                m.ngram.conv_weight = mx.random.normal(m.ngram.conv_weight.shape)
         rng = np.random.default_rng(0)
         a = [0] + [int(t) for t in rng.integers(1, 300, 40)]
         b = [0] + [int(t) for t in rng.integers(1, 300, 30)]
