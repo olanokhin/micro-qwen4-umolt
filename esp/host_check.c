@@ -20,7 +20,7 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
     fseek(f, 0, SEEK_END); blen = ftell(f); fseek(f, 0, SEEK_SET);
     buf = malloc(blen); if (fread(buf, 1, blen, f) != blen) return -1; fclose(f); boff = 0;
     if (memcmp(take(4), "MQ4F", 4)) return -2;
-    take(4);
+    int ver = *(const int32_t *)take(4);
     const int32_t *h = take(14 * 4);
     MQ4Config *c = &m->c; memset(m, 0, sizeof *m);
     c->vocab = h[0]; c->dim = h[1]; c->layers = h[2]; c->inter = h[3]; c->nk = h[4]; c->nv = h[5]; c->dk = h[6];
@@ -28,6 +28,10 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
     const float *fl = take(8); c->theta = fl[0]; c->eps = fl[1];
     const int32_t *full = take(c->layers * 4);
     for (int l = 0; l < c->layers; l++) c->full[l] = full[l];
+    if (ver >= 2) {
+        const int32_t *mo = take(5 * 4);
+        c->n_exp = mo[0]; c->top_k = mo[1]; c->exp_inter = mo[2]; c->shared_inter = mo[3]; c->norm_topk = mo[4];
+    }
     int d = c->dim, kd = c->nk * c->dk, vd = c->nv * c->dv, C = 2 * kd + vd;
     m->emb = mat(c->vocab, d); m->final_norm = vec(d);
     for (int l = 0; l < c->layers; l++) {
@@ -42,10 +46,30 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
             L->conv_w = vec((size_t)C * c->conv_k); L->A_log = vec(c->nv); L->dt_bias = vec(c->nv); L->gnorm = vec(c->dv);
             L->mix_out = mat(d, vd);
         }
-        L->gate_up = mat(2 * c->inter, d); L->down = mat(d, c->inter);
+        if (c->n_exp) {
+            int E = c->n_exp;
+            L->router_f = vec((size_t)E * d);
+            L->e_gu = calloc(E, sizeof(MQ4Mat)); L->e_down = calloc(E, sizeof(MQ4Mat));
+            for (int e = 0; e < E; e++) { L->e_gu[e] = mat(2 * c->exp_inter, d); L->e_down[e] = mat(d, c->exp_inter); }
+            if (c->shared_inter) { L->sh_gu = mat(2 * c->shared_inter, d); L->sh_down = mat(d, c->shared_inter); L->sh_gate = vec(d); }
+            if (w4r) {
+                for (int e = 0; e < E; e++) { L->e_gu[e] = mq4_quant_w4r(&L->e_gu[e]); L->e_down[e] = mq4_quant_w4r(&L->e_down[e]); }
+                if (c->shared_inter) { L->sh_gu = mq4_quant_w4r(&L->sh_gu); L->sh_down = mq4_quant_w4r(&L->sh_down); }
+                int8_t *rq = malloc((size_t)E * d); float *rs = malloc(E * 4);     // the board router: int8 rows
+                for (int e = 0; e < E; e++) {
+                    const float *r = L->router_f + (size_t)e * d; float amax = 0;
+                    for (int i = 0; i < d; i++) if (fabsf(r[i]) > amax) amax = fabsf(r[i]);
+                    rs[e] = amax / 127.0f + 1e-12f;
+                    for (int i = 0; i < d; i++) rq[(size_t)e * d + i] = (int8_t)lrintf(r[i] / rs[e]);
+                }
+                L->router_q = rq; L->router_s = rs; L->router_f = NULL;
+            }
+        } else {
+            L->gate_up = mat(2 * c->inter, d); L->down = mat(d, c->inter);
+        }
         if (w4r) {
             L->mix_in = mq4_quant_w4r(&L->mix_in); L->mix_out = mq4_quant_w4r(&L->mix_out);
-            L->gate_up = mq4_quant_w4r(&L->gate_up); L->down = mq4_quant_w4r(&L->down);
+            if (!c->n_exp) { L->gate_up = mq4_quant_w4r(&L->gate_up); L->down = mq4_quant_w4r(&L->down); }
         }
     }
     if (w4r) m->emb = mq4_quant_w4r(&m->emb);

@@ -1,0 +1,21 @@
+=== layouts start; free internal 360 KB, PSRAM 8189 KB
+5x192 dense            | 1.50 MB | state  99 KB SRAM   0 KB PSRAM | free SRAM 219 KB |  37.7 tok/s (pos<64  39.3, last 64  36.6) | ms/tok mat 15.91 gdn  1.65 attn  1.34 head  5.80 other  1.68
+e16x288 k2             | 1.52 MB | state  99 KB SRAM   0 KB PSRAM | free SRAM 219 KB |  36.8 tok/s (pos<64  38.3, last 64  35.8) | ms/tok mat 15.98 gdn  1.68 attn  1.34 head  5.80 other  2.21
+e16x288 k2             |   MoE: 16 experts of 288, 2 active, shared 0; shared experts in SRAM: 0 layers, 0 KB
+s192 e24x192 k2        | 1.54 MB | state  99 KB SRAM   0 KB PSRAM | free SRAM 219 KB |  36.0 tok/s (pos<64  37.5, last 64  35.1) | ms/tok mat 16.34 gdn  1.71 attn  1.35 head  5.80 other  2.39
+s192 e24x192 k2        |   MoE: 24 experts of 192, 2 active, shared 192; shared experts in SRAM: 0 layers, 0 KB
+s192 e24x192 k2 hot    | 1.54 MB | state  99 KB SRAM   0 KB PSRAM | free SRAM 163 KB |  36.7 tok/s (pos<64  38.2, last 64  35.7) | ms/tok mat 15.87 gdn  1.70 attn  1.35 head  5.80 other  2.39
+s192 e24x192 k2 hot    |   MoE: 24 experts of 192, 2 active, shared 192; shared experts in SRAM: 1 layers, 56 KB
+s144 e32x144 k3        | 1.55 MB | state  99 KB SRAM   0 KB PSRAM | free SRAM 219 KB |  36.2 tok/s (pos<64  37.7, last 64  35.2) | ms/tok mat 16.05 gdn  1.71 attn  1.35 head  5.80 other  2.56
+s144 e32x144 k3        |   MoE: 32 experts of 144, 3 active, shared 144; shared experts in SRAM: 0 layers, 0 KB
+s144 e32x144 k3 hot    | 1.55 MB | state  99 KB SRAM   0 KB PSRAM | free SRAM 134 KB |  37.1 tok/s (pos<64  38.6, last 64  36.1) | ms/tok mat 15.39 gdn  1.70 attn  1.35 head  5.80 other  2.56
+s144 e32x144 k3 hot    |   MoE: 32 experts of 144, 3 active, shared 144; shared experts in SRAM: 2 layers, 84 KB
+s128 e32x128 k3        | 1.46 MB | state  99 KB SRAM   0 KB PSRAM | free SRAM 219 KB |  37.7 tok/s (pos<64  39.3, last 64  36.6) | ms/tok mat 15.10 gdn  1.71 attn  1.35 head  5.80 other  2.42
+s128 e32x128 k3        |   MoE: 32 experts of 128, 3 active, shared 128; shared experts in SRAM: 0 layers, 0 KB
+s128 e32x128 k3 hot    | 1.46 MB | state  99 KB SRAM   0 KB PSRAM | free SRAM 143 KB |  38.6 tok/s (pos<64  40.3, last 64  37.5) | ms/tok mat 14.49 gdn  1.70 attn  1.35 head  5.80 other  2.41
+s128 e32x128 k3 hot    |   MoE: 32 experts of 128, 3 active, shared 128; shared experts in SRAM: 2 layers, 75 KB
+s96 e48x96 k5          | 1.57 MB | state  99 KB SRAM   0 KB PSRAM | free SRAM 219 KB |  34.6 tok/s (pos<64  35.9, last 64  33.6) | ms/tok mat 16.97 gdn  1.71 attn  1.35 head  5.80 other  2.97
+s96 e48x96 k5          |   MoE: 48 experts of 96, 5 active, shared 96; shared experts in SRAM: 0 layers, 0 KB
+s96 e48x96 k5 hot      | 1.57 MB | state  99 KB SRAM   0 KB PSRAM | free SRAM 133 KB |  35.4 tok/s (pos<64  36.8, last 64  34.4) | ms/tok mat 16.28 gdn  1.70 attn  1.35 head  5.80 other  2.97
+s96 e48x96 k5 hot      |   MoE: 48 experts of 96, 5 active, shared 96; shared experts in SRAM: 3 layers, 85 KB
+=== layouts done

@@ -21,19 +21,22 @@ static void *a_slow(size_t n) { return track(heap_caps_aligned_alloc(16, (n + 15
 static void *a_none(size_t n) { (void)n; return NULL; }
 static uint64_t now_us(void) { return (uint64_t)esp_timer_get_time(); }
 
-typedef struct { const char *name; int d, L; int full[4]; int nf; int fmt; int nk, inter, rot, hk, nv, win, ne, k, ei, hot; } Lay;   // 0: default
+typedef struct { const char *name; int d, L; int full[4]; int nf; int fmt; int nk, inter, rot, hk, nv, win, ne, k, ei, hot, sh, hotkb; } Lay;   // 0: default
 static const Lay lays[] = {
-    // MoE speed (30 November), the two Wi-Fi demo candidates, NoPE. Experts in PSRAM, or hot ones in SRAM: expert 0
-    // of layers 0..hot-1, always picked (the best case; real routing hits them less often).
+    // MoE widths (30 November), 5x192, 3 GDN heads 32x32, NoPE: experts in PSRAM (~7-7.8 MB of weights), the shared
+    // expert of the first layers in SRAM within hotkb (the Wi-Fi demo has ~110 KB free)
 #define A32 .rot = -1, .hk = 32
-    {.name = "5x192 h32x3 dense",      .d = 192, .L = 5, .full = {3}, .nf = 1, .fmt = MQ4_STATE_Q16, A32, .nv = 3},
-    {.name = "5x192 h32x3 e8k2",       .d = 192, .L = 5, .full = {3}, .nf = 1, .fmt = MQ4_STATE_Q16, A32, .nv = 3, .ne = 8, .k = 2, .ei = 288},
-    {.name = "5x192 h32x3 e8k2 hot1",  .d = 192, .L = 5, .full = {3}, .nf = 1, .fmt = MQ4_STATE_Q16, A32, .nv = 3, .ne = 8, .k = 2, .ei = 288, .hot = 1},
-    {.name = "5x192 h32x3 e16k4",      .d = 192, .L = 5, .full = {3}, .nf = 1, .fmt = MQ4_STATE_Q16, A32, .nv = 3, .ne = 16, .k = 4, .ei = 144},
-    {.name = "5x192 h32x3 e16k4 hot2", .d = 192, .L = 5, .full = {3}, .nf = 1, .fmt = MQ4_STATE_Q16, A32, .nv = 3, .ne = 16, .k = 4, .ei = 144, .hot = 2},
-    {.name = "12x128 h32x2 dense",     .d = 128, .L = 12, .full = {6}, .nf = 1, .fmt = MQ4_STATE_Q16, A32, .nv = 2},
-    {.name = "12x128 h32x2 e8k2",      .d = 128, .L = 12, .full = {6}, .nf = 1, .fmt = MQ4_STATE_Q16, A32, .nv = 2, .ne = 8, .k = 2, .ei = 192},
-    {.name = "12x128 h32x2 e8k2 hot1", .d = 128, .L = 12, .full = {6}, .nf = 1, .fmt = MQ4_STATE_Q16, A32, .nv = 2, .ne = 8, .k = 2, .ei = 192, .hot = 1},
+#define B5 .d = 192, .L = 5, .full = {3}, .nf = 1, .fmt = MQ4_STATE_Q16, A32, .nv = 3
+    {.name = "5x192 dense",            B5},
+    {.name = "e16x288 k2",             B5, .ne = 16, .k = 2, .ei = 288},
+    {.name = "s192 e24x192 k2",        B5, .ne = 24, .k = 2, .ei = 192, .sh = 192},
+    {.name = "s192 e24x192 k2 hot",    B5, .ne = 24, .k = 2, .ei = 192, .sh = 192, .hotkb = 100},
+    {.name = "s144 e32x144 k3",        B5, .ne = 32, .k = 3, .ei = 144, .sh = 144},
+    {.name = "s144 e32x144 k3 hot",    B5, .ne = 32, .k = 3, .ei = 144, .sh = 144, .hotkb = 100},
+    {.name = "s128 e32x128 k3",        B5, .ne = 32, .k = 3, .ei = 128, .sh = 128},
+    {.name = "s128 e32x128 k3 hot",    B5, .ne = 32, .k = 3, .ei = 128, .sh = 128, .hotkb = 100},
+    {.name = "s96 e48x96 k5",          B5, .ne = 48, .k = 5, .ei = 96, .sh = 96},
+    {.name = "s96 e48x96 k5 hot",      B5, .ne = 48, .k = 5, .ei = 96, .sh = 96, .hotkb = 100},
     {.name = NULL},
     // the SRAM block (29 November, NoPE base): GDN heads 32x32 (3 heads: value width 96, as trained; 6 heads: 192)
     // and the context window (the KV cache of the attention layers)
@@ -84,22 +87,27 @@ static void run(const Lay *ly) {
     if (ly->hk) M.c.dk = M.c.dv = ly->hk;
     if (ly->nv) M.c.nv = ly->nv;
     if (ly->win) M.c.max_pos = ly->win;
-    if (ly->ne) { M.c.n_exp = ly->ne; M.c.top_k = ly->k; M.c.exp_inter = ly->ei; }
+    if (ly->ne) { M.c.n_exp = ly->ne; M.c.top_k = ly->k; M.c.exp_inter = ly->ei; M.c.shared_inter = ly->sh; M.c.norm_topk = 1; }
     size_t free0 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     if (!mq4_build_random(&M, a_slow, 7)) { printf("%-22s | out of PSRAM\n", ly->name); free_all(); return; }
     mq4_alloc_fast = all_psram ? a_none : a_fast; mq4_alloc_slow = a_slow;
     size_t hot_bytes = 0;
-    for (int h = 0; h < ly->hot; h++) {                 // expert 0 of layer h into SRAM
-        MQ4Mat *ms[2] = {&M.L[h].e_gu[0], &M.L[h].e_down[0]};
+    int hot_layers = 0;
+    for (int l = 0; ly->hotkb && M.c.shared_inter && l < M.c.layers; l++) {   // shared experts into SRAM, first layers
+        MQ4Mat *ms[2] = {&M.L[l].sh_gu, &M.L[l].sh_down};
+        size_t need = 0;
+        for (int i = 0; i < 2; i++) need += (size_t)ms[i]->out * ms[i]->in / 2 + (size_t)ms[i]->out * 4;
+        if (hot_bytes + need > (size_t)ly->hotkb * 1024) break;
         for (int i = 0; i < 2; i++) {
             size_t nq = (size_t)ms[i]->out * ms[i]->in / 2, ns = (size_t)ms[i]->out * 4;
             uint8_t *q = a_fast(nq); float *sc = a_fast(ns);
-            if (!q || !sc) { printf("%-22s | no SRAM for a hot expert\n", ly->name); free_all(); return; }
+            if (!q || !sc) { printf("%-22s | no SRAM for a shared expert\n", ly->name); free_all(); return; }
             memcpy(q, ms[i]->q4, nq); memcpy(sc, ms[i]->s, ns);
-            ms[i]->q4 = q; ms[i]->s = sc; hot_bytes += nq + ns;
+            ms[i]->q4 = q; ms[i]->s = sc;
         }
+        hot_bytes += need; hot_layers++;
     }
-    mq4_moe_force0 = ly->hot > 0;
+    mq4_moe_force0 = 0;
     if (mq4_init(&M, fmt)) { printf("%-22s | init failed\n", ly->name); free_all(); return; }
     size_t free1 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     memset(mq4_prof_us, 0, sizeof mq4_prof_us);
@@ -122,8 +130,8 @@ static void run(const Lay *ly) {
            (unsigned)(free1 / 1024), 1000.0 / ms, 64000.0 / (t64 / 1e3), 64000.0 / (tlast / 1e3),
            mq4_prof_us[MQ4P_MAT] / 1e3 / N, mq4_prof_us[MQ4P_GDN] / 1e3 / N, mq4_prof_us[MQ4P_ATTN] / 1e3 / N,
            mq4_prof_us[MQ4P_HEAD] / 1e3 / N, mq4_prof_us[MQ4P_OTHER] / 1e3 / N, chk == chk ? "" : " NaN!");
-    if (M.c.n_exp) printf("%-22s |   MoE: %d experts of %d, %d active; hot in SRAM %u KB; picks of expert 0 in layer 0: %u of %d\n",
-                          ly->name, M.c.n_exp, M.c.exp_inter, M.c.top_k, (unsigned)(hot_bytes / 1024), (unsigned)M.L[0].picks[0], N);
+    if (M.c.n_exp) printf("%-22s |   MoE: %d experts of %d, %d active, shared %d; shared experts in SRAM: %d layers, %u KB\n",
+                          ly->name, M.c.n_exp, M.c.exp_inter, M.c.top_k, M.c.shared_inter, hot_layers, (unsigned)(hot_bytes / 1024));
     mq4_moe_force0 = 0;
     (void)free0;
     free_all();

@@ -8,14 +8,15 @@
 #include <stdint.h>
 
 #define MQ4_MAXL 32
-#define MQ4_MAXE 16
+#define MQ4_MAXE 64
 
 typedef struct {
     int vocab, dim, layers, inter;
     int nk, nv, dk, dv, conv_k;          // GDN: key heads, value heads, head sizes, conv taps
     int heads, kv_heads, hd, rot;        // full attention: query heads, KV heads, head size, rotary dims
     int max_pos;
-    int n_exp, top_k, exp_inter;         // MoE in every layer's MLP when n_exp > 0 (softmax router, top-k renormalized)
+    int n_exp, top_k, exp_inter;         // MoE in every layer's MLP when n_exp > 0: softmax router, top-k experts
+    int shared_inter, norm_topk;         // MoE: shared expert width (0: none, sigmoid-gated), renormalize the picked weights
     float theta, eps;
     int full[MQ4_MAXL];                  // 1: full attention layer, 0: GDN
 } MQ4Config;
@@ -34,9 +35,13 @@ typedef struct {
     MQ4Mat mix_in, mix_out, gate_up, down;   // GDN mix_in rows: qkv, z, b, a; attention: q+gate (per head), k, v
     const float *conv_w, *A_log, *dt_bias, *gnorm;   // GDN: conv [C][K], [nv], [nv], [dv]
     const float *q_norm, *k_norm;                    // attention: [hd]
-    const float *router;                             // MoE: [n_exp][dim] f32
-    MQ4Mat e_gu[MQ4_MAXE], e_down[MQ4_MAXE];         // MoE experts: gate+up [2·exp_inter][dim], down [dim][exp_inter]
-    uint32_t picks[MQ4_MAXE];                        // MoE: times each expert was picked (board stats)
+    // MoE (arrays of n_exp, allocated with the weights): router rows in int8 with a scale per row (router_f: f32 rows
+    // instead, host checks), experts gate+up [2·exp_inter][dim] and down [dim][exp_inter], shared expert and its
+    // sigmoid gate [dim], picks per expert (board stats)
+    const int8_t *router_q; const float *router_s, *router_f;
+    MQ4Mat *e_gu, *e_down;
+    MQ4Mat sh_gu, sh_down; const float *sh_gate;
+    uint32_t *picks;
     // decode state
     float *conv_hist;                    // GDN: last K-1 pre-conv rows [K-1][C], oldest first
     void *S;                             // GDN: [nv][dk][dv] f32 or int16; Q16: [nv][dv][dk] int16
@@ -52,7 +57,7 @@ typedef struct {
     int state_fmt;
     // work buffers
     float *x, *xn, *y, *hb, *qkv, *att, *logits, *scores, *gdn_out, *kv, *delta, *ey;
-    int8_t *xq, *qq, *wq;
+    int8_t *xq, *qq, *wq, *xq2;
     int16_t *k16, *q16;                  // Q16 state: k and q of one head in int16
     size_t state_internal, state_external;   // bytes of decode state placed in fast / slow memory (board report)
 } MQ4Model;

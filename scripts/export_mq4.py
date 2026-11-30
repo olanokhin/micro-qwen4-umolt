@@ -3,9 +3,11 @@ Model.step for a few tokens of a validation story, so esp/host_check.c can compa
 
     PYTHONPATH=. python scripts/export_mq4.py runs/thr-5x192-200M build/mq4/5x192.f32 --tokens 48
 
-File: b"MQ4F", int32 version=1, int32 config [vocab dim layers inter nk nv dk dv conv_k heads kv_heads hd rot max_pos],
-f32 [theta eps], int32 full[layers], then f32 tensors in the order of write_model, then int32 n, int32 tokens[n],
-f32 logits[n][vocab]. Norm weights are written as the effective ones (1 + w for the zero-centered RMSNorms).
+File: b"MQ4F", int32 version=2, int32 config [vocab dim layers inter nk nv dk dv conv_k heads kv_heads hd rot max_pos],
+f32 [theta eps], int32 full[layers], int32 MoE [n_exp top_k exp_inter shared_inter norm_topk] (zeros: dense MLP),
+then f32 tensors in the order of write_model, then int32 n, int32 tokens[n], f32 logits[n][vocab].
+MoE layers: router [n_exp][dim], then per expert gate+up [2·exp_inter][dim] and down [dim][exp_inter], then the shared
+expert's gate+up, down and its gate [dim]. Norm weights are written as the effective ones (1 + w for the zero-centered RMSNorms).
 """
 import argparse
 import json
@@ -37,7 +39,17 @@ def write_model(f, m: Model, c: Config):
             put(mx.concatenate([mx_.q_proj.weight, mx_.k_proj.weight, mx_.v_proj.weight], axis=0))
             put(1 + mx_.q_norm.weight); put(1 + mx_.k_norm.weight)
             put(mx_.o_proj.weight)
-        put(mx.concatenate([blk.mlp.gate_proj.weight, blk.mlp.up_proj.weight], axis=0)); put(blk.mlp.down_proj.weight)
+        if c.num_experts:
+            sw = blk.mlp.switch_mlp
+            put(blk.mlp.gate.weight)
+            for e in range(c.num_experts):
+                put(mx.concatenate([sw.gate_proj.weight[e], sw.up_proj.weight[e]], axis=0)); put(sw.down_proj.weight[e])
+            if c.shared_expert_size:
+                se = blk.mlp.shared_expert
+                put(mx.concatenate([se.gate_proj.weight, se.up_proj.weight], axis=0)); put(se.down_proj.weight)
+                put(blk.mlp.shared_expert_gate.weight)
+        else:
+            put(mx.concatenate([blk.mlp.gate_proj.weight, blk.mlp.up_proj.weight], axis=0)); put(blk.mlp.down_proj.weight)
 
 
 def main():
@@ -65,12 +77,15 @@ def main():
     types = c.layer_types()
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     with open(a.out, "wb") as f:
-        f.write(b"MQ4F"); f.write(struct.pack("<i", 1))
+        f.write(b"MQ4F"); f.write(struct.pack("<i", 2))
         f.write(struct.pack("<14i", c.vocab_size, c.hidden_size, c.num_layers, c.intermediate_size, c.gdn_key_heads,
                             c.gdn_value_heads, c.gdn_key_dim, c.gdn_value_dim, c.conv_kernel, c.attn_heads,
                             c.attn_kv_heads, c.head_dim, c.rotary_dim, 512))
         f.write(struct.pack("<2f", c.rope_theta, c.rms_eps))
         f.write(struct.pack(f"<{c.num_layers}i", *[t == "full" for t in types]))
+        f.write(struct.pack("<5i", c.num_experts, c.experts_per_token if c.num_experts else 0,
+                            c.expert_size if c.num_experts else 0, c.shared_expert_size if c.num_experts else 0,
+                            int(c.norm_topk_prob)))
         write_model(f, m, c)
         f.write(struct.pack("<i", len(toks))); f.write(np.asarray(toks, np.int32).tobytes())
         f.write(np.stack(ref).astype(np.float32).tobytes())

@@ -63,14 +63,27 @@ size_t mq4_build_random(MQ4Model *m, void *(*alloc_w)(size_t), uint32_t seed) {
             L->mix_out = rand_w4r(d, vd);
         }
         if (c->n_exp) {
-            L->router = rand_vec(c->n_exp * d, -0.1f, 0.1f);
-            for (int e = 0; e < c->n_exp; e++) {
+            int E = c->n_exp;
+            L->e_gu = g_alloc(E * sizeof(MQ4Mat)); L->e_down = g_alloc(E * sizeof(MQ4Mat));
+            L->picks = g_alloc(E * 4);
+            int8_t *rq = g_alloc((size_t)E * d); float *rs = g_alloc(E * 4);
+            if (!L->e_gu || !L->e_down || !L->picks || !rq || !rs) return 0;
+            for (size_t i = 0; i < (size_t)E * d; i++) rq[i] = (int8_t)(rnd() & 0xff);
+            for (int e = 0; e < E; e++) { rs[e] = 0.1f / 127.0f; L->picks[e] = 0; }
+            L->router_q = rq; L->router_s = rs; L->router_f = NULL;
+            g_bytes += (size_t)E * (d + 4);
+            for (int e = 0; e < E; e++) {
                 L->e_gu[e] = rand_w4r(2 * c->exp_inter, d);
                 L->e_down[e] = rand_w4r(d, c->exp_inter);
                 if (!L->e_gu[e].out || !L->e_down[e].out) return 0;
             }
+            if (c->shared_inter) {
+                L->sh_gu = rand_w4r(2 * c->shared_inter, d);
+                L->sh_down = rand_w4r(d, c->shared_inter);
+                L->sh_gate = rand_vec(d, -0.05f, 0.05f);
+                if (!L->sh_gu.out || !L->sh_down.out || !L->sh_gate) return 0;
+            }
             L->gate_up.out = L->down.out = 1;               // unused with MoE
-            if (!L->router) return 0;
         } else {
             L->gate_up = rand_w4r(2 * c->inter, d);
             L->down = rand_w4r(d, c->inter);
@@ -111,10 +124,13 @@ size_t mq4_weight_bytes(const MQ4Model *m) {
         mats[0] = &L->mix_in; mats[1] = &L->mix_out; mats[2] = &L->gate_up; mats[3] = &L->down;
         int nm = m->c.n_exp ? 2 : 4;
         for (int i = 0; i < nm; i++) n += (size_t)mats[i]->out * mats[i]->in / 2 + (size_t)mats[i]->out * 4;
-        if (m->c.n_exp) {                                   // the experts read per token: top_k of them, and the router
+        if (m->c.n_exp) {                                   // per token: top_k experts, the shared one, the router
             const MQ4Mat *g = &L->e_gu[0], *dn = &L->e_down[0];
             n += (size_t)m->c.top_k * ((size_t)g->out * g->in / 2 + (size_t)g->out * 4 + (size_t)dn->out * dn->in / 2 + (size_t)dn->out * 4);
-            n += (size_t)m->c.n_exp * m->c.dim * 4;
+            if (m->c.shared_inter)
+                n += (size_t)L->sh_gu.out * L->sh_gu.in / 2 + (size_t)L->sh_gu.out * 4 + (size_t)L->sh_down.out * L->sh_down.in / 2
+                     + (size_t)L->sh_down.out * 4 + (size_t)m->c.dim * 4;
+            n += (size_t)m->c.n_exp * (m->c.dim + 4);
         }
     }
     return n + (size_t)m->emb.out * m->emb.in / 2 + (size_t)m->emb.out * 4;
