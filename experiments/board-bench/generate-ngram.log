@@ -1,0 +1,130 @@
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x15 (USB_UART_CHIP_RESET),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x40041a79
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x19fc
+load:0x403c8700,len:0x4
+load:0x403c8704,len:0xde4
+load:0x403cb700,len:0x3174
+entry 0x403c8930
+I (26) boot: ESP-IDF v5.3.2-dirty 2nd stage bootloader
+I (27) boot: compile time Nov 30 2026 14:23:22
+I (27) boot: Multicore bootloader
+I (27) boot: chip revision: v0.2
+I (27) boot: efuse block revision: v1.4
+I (28) qio_mode: Enabling default flash chip QIO
+I (28) boot.esp32s3: Boot SPI Speed : 80MHz
+I (28) boot.esp32s3: SPI Mode       : QIO
+I (28) boot.esp32s3: SPI Flash Size : 16MB
+I (28) boot: Enabling RNG early entropy source...
+I (29) boot: Partition Table:
+I (29) boot: ## Label            Usage          Type ST Offset   Length
+I (29) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (30) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (30) boot:  2 factory          factory app      00 00 00010000 00200000
+I (30) boot:  3 model            Unknown data     01 40 00210000 007c0000
+I (31) boot:  4 ngram            Unknown data     01 41 009d0000 00630000
+I (31) boot: End of partition table
+I (31) esp_image: segment 0: paddr=00010020 vaddr=3c020020 size=09f80h ( 40832) map
+I (38) esp_image: segment 1: paddr=00019fa8 vaddr=3fc92000 size=02d78h ( 11640) load
+I (41) esp_image: segment 2: paddr=0001cd28 vaddr=40374000 size=032f0h ( 13040) load
+I (43) esp_image: segment 3: paddr=00020020 vaddr=42000020 size=1c238h (115256) map
+I (61) esp_image: segment 4: paddr=0003c260 vaddr=403772f0 size=0acf0h ( 44272) load
+I (75) boot: Loaded app from partition at offset 0x10000
+I (76) boot: Disabling RNG early entropy source...
+I (77) octal_psram: vendor id    : 0x0d (AP)
+I (77) octal_psram: dev id       : 0x02 (generation 3)
+I (77) octal_psram: density      : 0x03 (64 Mbit)
+I (77) octal_psram: good-die     : 0x01 (Pass)
+I (78) octal_psram: Latency      : 0x01 (Fixed)
+I (78) octal_psram: VCC          : 0x01 (3V)
+I (78) octal_psram: SRF          : 0x01 (Fast Refresh)
+I (78) octal_psram: BurstType    : 0x01 (Hybrid Wrap)
+I (79) octal_psram: BurstLen     : 0x01 (32 Byte)
+I (79) octal_psram: Readlatency  : 0x02 (10 cycles@Fixed)
+I (79) octal_psram: DriveStrength: 0x00 (1/1)
+I (80) MSPI Timing: PSRAM timing tuning index: 5
+I (80) esp_psram: Found 8MB PSRAM device
+I (81) esp_psram: Speed: 80MHz
+I (81) cpu_start: Multicore app
+I (366) esp_psram: SPI SRAM memory test OK
+I (375) cpu_start: Pro cpu start user code
+I (375) cpu_start: cpu freq: 240000000 Hz
+I (375) app_init: Application information:
+I (375) app_init: Project name:     generate
+I (375) app_init: App version:      b809633-dirty
+I (375) app_init: Compile time:     Nov 30 2026 21:21:42
+I (376) app_init: ELF file SHA256:  eb9a6a639...
+I (376) app_init: ESP-IDF:          v5.3.2-dirty
+I (376) efuse_init: Min chip rev:     v0.0
+I (376) efuse_init: Max chip rev:     v0.99 
+I (376) efuse_init: Chip rev:         v0.2
+I (376) heap_init: Initializing. RAM available for dynamic allocation:
+I (377) heap_init: At 3FC9F6C0 len 0004A050 (296 KiB): RAM
+I (377) heap_init: At 3FCE9710 len 00005724 (21 KiB): RAM
+I (377) heap_init: At 3FCF0000 len 00008000 (32 KiB): DRAM
+I (377) heap_init: At 600FE100 len 00001EE8 (7 KiB): RTCRAM
+I (378) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator[0m
+I (378) spi_flash: detected chip: boya
+I (378) spi_flash: flash io: qio
+I (379) sleep: Configure to isolate all GPIO pins in sleep state
+I (379) sleep: Enable automatic switching of GPIO sleep configuration
+I (380) main_task: Started on CPU0
+I (390) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (390) main_task: Calling app_main()
+I (390) main_task: Returned from app_main()
+
+=== micro-qwen4 generate; free internal 336 KB, PSRAM 8189 KB
+image 8.10 MB read from flash in 0.8 s
+model: vocab 4128, 5 x 192, 24 experts of 192 (2 active) + shared 192; shared experts in SRAM: 1 layers, 56 KB; state 147 KB SRAM, 32 KB PSRAM; free internal 82 KB, PSRAM 249 KB
+n-gram layer: orders 2 (+3), 2 heads, rows of 16, table 6.29 MB mapped from flash
+reference: argmax agrees with MLX 48/60
+--- prompt 0, greedy, n-gram layer off (speed only)
+Once upon a time|, there was a little girl named Lily. She was three years older, and she loved to explore the world around her house. One day, she decided to go on an adventure. She was so excited that she couldn't wait until she arrived at the edge of the house.
+Lily was so excited that she couldn't wait for anything. She looked around the house and saw a big wall. She wanted to go over and see what was on the other side. She was a bit scared, but she was brave and waited for the right.
+When she got to the top, she saw a big wall. She was so scared that she started to cry. But then she heard a voice coming from the other side. It said, "Don't be scared, Lily. I'm here to help you."
+Lily was so relieved that she stopped crying. She looked around and saw a friendly old man. He smiled and said, "Don't worry, I'm here to help you. I
+[200 tokens in 6.2 s: 32.4 tok/s; prompt 5 tokens, context 205]
+--- prompt 0, greedy, table mapped
+Once upon a time|, there was a little girl named Lily. She had a big, red ball that she loved to play with. One day, she saw a small, frightened cat near her house. The cat was scared and alone.
+Lily wanted to help the cat, so she went to her mom. Her mom said, "Let's give the cat a hug." They gave the cat a big, warm hug. The cat was happy and not scared anymore.
+Lily and the cat played with the big, red ball all day. They had so much fun together. The cat was not frightened anymore. Lily and the cat became best friends. They played with the big, red ball every day.
+[137 tokens in 4.3 s: 32.2 tok/s; prompt 5 tokens, context 142]
+--- prompt 0, greedy, table via esp_partition_read
+Once upon a time|, there was a little girl named Lily. She had a big, red ball that she loved to play with. One day, she saw a small, frightened cat near her house. The cat was scared and alone.
+Lily wanted to help the cat, so she went to her mom. Her mom said, "Let's give the cat a hug." They gave the cat a big, warm hug. The cat was happy and not scared anymore.
+Lily and the cat played with the big, red ball all day. They had so much fun together. The cat was not frightened anymore. Lily and the cat became best friends. They played with the big, red ball every day.
+[137 tokens in 4.3 s: 31.9 tok/s; prompt 5 tokens, context 142]
+profile, table mapped, us per token over 137 tokens: matrices 17814 GDN 3576 attention 711 output 5791 other 2419 n-gram 365
+speed: layer off 32.4, table mapped 32.2 (-0.8%), esp_partition_read 31.9 (-1.7%) tok/s
+--- prompt 0, greedy
+Once upon a time|, there was a little girl named Lily. She had a big, red ball that she loved to play with. One day, she saw a small, frightened cat near her house. The cat was scared and alone.
+Lily wanted to help the cat, so she went to her mom. Her mom said, "Let's give the cat a hug." They gave the cat a big, warm hug. The cat was happy and not scared anymore.
+Lily and the cat played with the big, red ball all day. They had so much fun together. The cat was not frightened anymore. Lily and the cat became best friends. They played with the big, red ball every day.
+[137 tokens in 4.3 s: 32.2 tok/s; prompt 5 tokens, context 142]
+--- prompt 1, greedy
+Tom and his dog went to the park| with his owner. They liked to play on the swings and slide. Tom saw a big slide and wanted to go on it. He ran to the slide and climbed up the ladder. He sat on the top and looked down. He felt scared.
+"Come on, Tom, it's fun!" his owner said. "Don't be scared, it's fun!"
+Tom looked at his owner. He saw that she was scared. He did not want to go on the slide. He wanted to go back to the slide. He said, "No, I don't want to go. I want to go home."
+His owner said, "Don't be scared, Tom. It's just a slide. It's not scary. It's fun and it's fun and safe."
+Tom looked at his owner. He saw that she was not scared. He said, "Okay, I won't go on the slide. But can we go back to the slide and slide again?"
+His owner
+[200 tokens in 6.2 s: 32.0 tok/s; prompt 9 tokens, context 209]
+--- prompt 2, greedy
+One day, a little bird| named Tim was flying in the sky. He saw a big tree with a lot of leaves. Tim thought it would be fun to play in the leaves. So, he flew down and sat on a branch.
+A little girl named Sue came to the tree. She saw Tim on the branch and said, "Hi, bird! Do you want to play with me?" Tim was happy and said, "Yes, let's play!" They played together, running and jumping in the leaves.
+But then, something unexpected happened. A big wind came and blew all the leaves away. Tim and Sue were sad. They tried to find the leaves, but they were gone. The wind had taken their leaves away. They went home with no leaves and stayed sad.
+[152 tokens in 4.7 s: 32.2 tok/s; prompt 7 tokens, context 159]
+--- prompt 3, greedy
+The sun was hot and| the sky was blue. A little girl named Lily was playing in her room. She saw a big box in the corner of her room. Lily was curious and went to look at the box.
+Lily opened the box and found a big, red ball. She was so happy! She played with the ball all day. But then, she heard a loud noise. It was a big dog barking at her. Lily was scared and ran to her mom.
+Her mom hugged her and said, "Don't worry, Lily. The dog is just playing. He just wants to play too." Lily felt better and stopped being scared. She went back to her room and played with the big, red ball. She had a lot of fun with her mom and the big, red ball.
+[157 tokens in 4.9 s: 32.1 tok/s; prompt 6 tokens, context 163]
+--- prompt 0, sampled, temperature 0.8
+Once upon a time|, in a big forest, there was a tall tree. A little bird lived in the tree too. The bird liked the tree too, but one day a big rain came. The bird was sad and scared.
+The big tree wanted to help the bird. The tree said, "I can supply you with a big umbrella." But the rain made the tall tree wet and heavy. The bird did not like the rain.
+The rain started to fall. The tall tree saw the bird was sad. The tree shook and started to close. The rain fell on the ground and made it more wet. The bird was happy and safe in the tree. The bird was happy too. They both stayed dry in the big tree, waiting for the rain to stop.
+[153 tokens in 5.0 s: 30.7 tok/s; prompt 5 tokens, context 158]
+=== generate done
