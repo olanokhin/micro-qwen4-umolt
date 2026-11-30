@@ -119,6 +119,10 @@ def main():
     ap.add_argument("--branch-shapes", default="sqrt", help="decay shapes tried at every branch point: linear, sqrt (1 - sqrt)")
     ap.add_argument("--decay-shape", default="sqrt", choices=["linear", "sqrt"], help="decay shape of the main run")
     ap.add_argument("--weight-decay", type=float, default=0.1)
+    ap.add_argument("--opt", choices=["adamw", "muon"], default="adamw",
+                    help="muon: Muon (micro_qwen4/muon.py) for the hidden matrices of the mixers and MLPs / experts; "
+                         "embeddings, norms, the conv, the MoE router and gates stay on AdamW")
+    ap.add_argument("--muon-lr", type=float, default=0, help="peak learning rate of the Muon part (0: --lr)")
     ap.add_argument("--grad-clip", type=float, default=1.0)
     ap.add_argument("--eval-every", type=float, default=10e6, help="tokens")
     ap.add_argument("--eval-docs", type=int, default=1000, help="held-out stories during training")
@@ -158,9 +162,22 @@ def main():
 
     decay = lambda path, w: w.ndim >= 2 and "conv_weight" not in path
     flat = dict(tree_flatten(model.parameters()))
-    opt = optim.MultiOptimizer([optim.AdamW(a.lr, betas=[0.9, 0.95], weight_decay=a.weight_decay),
-                                optim.AdamW(a.lr, betas=[0.9, 0.95], weight_decay=0.0)],
-                               [lambda path, w: decay(path, w)])
+    adam_d = optim.AdamW(a.lr, betas=[0.9, 0.95], weight_decay=a.weight_decay)
+    adam_n = optim.AdamW(a.lr, betas=[0.9, 0.95], weight_decay=0.0)
+    if a.opt == "muon":
+        from micro_qwen4.muon import Muon
+        def muon_part(path, w):                     # hidden matrices: mixers, dense MLPs, experts, shared experts
+            return (w.ndim >= 2 and (".mixer." in path or ".mlp." in path) and "conv_weight" not in path
+                    and not path.endswith("mlp.gate.weight") and not path.endswith("shared_expert_gate.weight"))
+        muon_lr = a.muon_lr or a.lr
+        opt = optim.MultiOptimizer([Muon(muon_lr, weight_decay=a.weight_decay), adam_d, adam_n],
+                                   [muon_part, lambda path, w: decay(path, w)])
+        lr_ratio = [muon_lr / a.lr, 1.0, 1.0]
+        n_muon = sum(v.size for k, v in flat.items() if muon_part(k, v))
+        print(f"Muon on {n_muon:,} of {sum(v.size for v in flat.values()):,} parameters, peak lr {muon_lr}", flush=True)
+    else:
+        opt = optim.MultiOptimizer([adam_d, adam_n], [lambda path, w: decay(path, w)])
+        lr_ratio = [1.0, 1.0]
 
     # Mixed precision: master weights and AdamW stay in fp32 (`model`); forward and backward run through `compute`,
     # a copy whose matrices are cast to --dtype. Vectors (norms, the GDN decay A_log / dt_bias) stay fp32, and the GDN
@@ -188,8 +205,8 @@ def main():
         return loss, gnorm
 
     def set_lr(v):
-        for o in opt.optimizers:
-            o.learning_rate = v
+        for o, r in zip(opt.optimizers, lr_ratio):
+            o.learning_rate = v * r
 
     data = Prefetch(Windows(a.data, a.batch, a.seed))
     eval_fn = make_eval_fn(model)
