@@ -1,0 +1,9 @@
+v2_train: 2717495 stories, 2717494 distinct
+v2_valid: 27630 stories, 27630 distinct
+instruct_train: 2476333 stories, 2476332 distinct
+instruct_valid: 25027 stories, 25027 distinct
+v2_valid in v2_train: exact 0 (0.00%), first 200 chars 50 (0.18%)
+v2_valid in instruct_train: exact 12976 (46.96%), first 200 chars 12977 (46.97%)
+instruct_valid in instruct_train: exact 0 (0.00%), first 200 chars 84 (0.34%)
+instruct_valid in v2_train: exact 13383 (53.47%), first 200 chars 13384 (53.48%)
+instruct_train in v2_train: exact 1286406 (51.95%), first 200 chars 1284442 (51.96%)
