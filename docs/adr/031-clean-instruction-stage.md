@@ -1,6 +1,6 @@
 # ADR-031. Instruction stage without QAT first
 
-- **Status:** proposed (run 1 going: the fields as in the dataset)
+- **Status:** accepted (run 1 done; the 2,000-story check of the weak features is running)
 - **Date:** 2026-12-01
 - **Decided by:** the author (no QAT until the model is shown to learn the orders in full precision)
 - **Links:** builds on ADR-024, ADR-026, ADR-029, ADR-030
@@ -46,13 +46,53 @@ dropout comes only for what the model then fails to follow, in a second run.
 
 ## Results
 
-Not yet.
+Run 1, `runs/sft-umolt32-ds-120M`: 120M window tokens, 49 minutes. Metrics of ADR-030 on 600 clean "write" pairs of
+the Instruct valid, against the zero level (the base before the stage).
+
+| Metric | base, full | tuned, full | base, studio | tuned, studio |
+|---|---|---|---|---|
+| answer bpb, write (clean, 4,000 pairs) | 0.5777 | **0.3804** | | |
+| answer bpb, summarize (clean, 3,415 pairs) | 1.052 | **0.3626** | | |
+| words found (chance) | 43.7% (1.7%) | 76.8% (2.7%) | 33.5% (1.6%) | **80.6%** (1.9%) |
+| all words at once | 7.4% | 43.6% | 5.1% | **51.0%** |
+| ended itself | 99.0% | 99.2% | 94.0% | 99.7% |
+
+The feature map: detection rate when requested / when not requested, and in brackets the model's gap divided by the
+dataset's gap (1.0 = as the dataset's own stories, 0 = does not hear the feature).
+
+| Feature | requested of 600 | base, full | tuned, full | base, studio | tuned, studio |
+|---|---|---|---|---|---|
+| Dialogue | 245 | 78/70 (0.10) | 87/17 (**0.90**) | 74/78 (−0.04) | 95/30 (**0.84**) |
+| BadEnding | 60 | 37/24 (0.16) | 92/25 (**0.85**) | 30/25 (0.06) | 72/23 (0.63) |
+| MoralValue | 57 | 49/31 (0.23) | 91/21 (**0.91**) | 4/8 (−0.06) | 67/4 (**0.82**) |
+| Twist | 22 | 0/1 (−0.01) | 36/10 (0.36) | 5/1 (0.05) | 91/16 (**1.01**) |
+| Foreshadowing | 51 | 55/45 (0.26) | 53/33 (0.51) | 61/58 (0.07) | 45/28 (0.42) |
+| Conflict | 58 | 69/60 (0.19) | 78/51 (0.58) | 52/42 (0.22) | 43/30 (0.28) |
+
+The language after the stage: V2 valid bpb 0.4931 (4,000 stories) against the base's 0.4201 (5,000 stories), +17%.
+
+- The hypothesis holds: in a fifth of the instruction set the model learns the orders in full precision. The
+  answer bpb falls by a third (write) and by two thirds (summarize); the words found go from 34–44% to 77–81%, all the
+  words at once from 5–7% to 44–51%.
+- Dialogue, bad ending and moral are heard close to the dataset (0.82–0.91 of its gap, with the plot in the order).
+- Foreshadowing and conflict are heard weakly (0.28–0.58). These are also the two weakest detectors (AUC 0.77 and
+  0.80); the normalization by the dataset's gap takes the detector into account, so the weakness is the model's.
+- Twist is not settled: 22 requests in 600; heard fully in the studio order (1.01) and weakly in the full one (0.36).
+  The 2,000-story check gives about 75 requests.
+- The studio order was never seen in training and still works, for the words better than the full one: without the
+  plot the model has nothing to copy and builds the story around the words. The bad ending is heard worse without the
+  plot (0.63 against 0.85): with the plot the ending is already in the order.
+- The V2 valid loss rose by 17%. Part of it is likely the format: after `<|endoftext|>` the tuned model expects an order, so
+  the first tokens of a plain story cost more; how much is format and how much is forgotten language is not measured.
+  For the studio this does not matter (it always sends an order); for a plain-story mode it would.
 
 ## Decision
 
-Proposed. Run 1: `runs/sft-umolt32-ds-120M`, fields as in the dataset.
+Accepted: the instruction stage goes in full precision first; the model learns the orders without QAT. Run 1
+(`runs/sft-umolt32-ds-120M`) is the reference for the next steps: the weak features are the candidates to drop
+(the next ADR), and the QAT branch is measured against this run.
 
 ## Data and commits
 
 - Scripts: `scripts/train.py` (instruction options), `scripts/instruct_eval.py`
-- Commits: will be
+- Commits: 608f442 (trainer options), c4acea1 (run chain `scripts/sft1.sh`)

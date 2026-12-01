@@ -1,6 +1,6 @@
 # ADR-030. Instruction metrics: every instruction measured on its own
 
-- **Status:** proposed (detectors checked; the zero level of the base is running)
+- **Status:** accepted
 - **Date:** 2026-12-01
 - **Decided by:** the author (a metric for each instruction, no crutches); the detectors by their accuracy on the official valid
 - **Links:** builds on ADR-028, ADR-029
@@ -66,11 +66,24 @@ Detectors on the official Instruct valid:
   good enough for the gap "requested against not requested", not for absolute shares.
 - The dataset's own stories set the ceiling: for dialogue the gap is 88.4% against 11.3%.
 
-The zero level (the base before the instruction stage): running.
+The zero level (the base before the instruction stage, `runs/long-moe-s192e24-h32-muon-umolt32/instruct_eval.json`),
+600 clean "write" pairs:
+
+| Metric | full order | studio order |
+|---|---|---|
+| answer bpb, write / summarize (clean) | 0.5777 / 1.052 | |
+| words found (chance) | 43.7% (1.7%) | 33.5% (1.6%) |
+| all words at once | 7.4% | 5.1% |
+| ended itself | 99.0% | 94.0% |
+| feature gap / dataset gap, from 6 features | −0.01 to 0.26 | −0.06 to 0.22 |
+
+- The base never saw an order: it writes a story, picks up some of the words from the context and ignores the
+  features (the service tokens have untrained embeddings). This is the floor for ADR-031.
+- The metrics separate the floor from the tuned model clearly (ADR-031): the method works.
 
 ## Decision
 
-Proposed: these metrics for every instruction-stage run and every quantized branch. A model hears a feature when the
+Accepted: these metrics for every instruction-stage run and every quantized branch. A model hears a feature when the
 detection rate with the request is well above the rate without it; the dataset's gap is the ceiling.
 
 ## Consequences
@@ -82,4 +95,4 @@ detection rate with the request is well above the rate without it; the dataset's
 ## Data and commits
 
 - Scripts: `experiments/instruct-eval/features.py` (features.npz, features.json, features.log), `scripts/instruct_eval.py`
-- Commits: will be
+- Commits: 608f442 (metrics)
