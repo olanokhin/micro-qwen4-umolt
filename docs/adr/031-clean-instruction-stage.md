@@ -1,6 +1,6 @@
 # ADR-031. Instruction stage without QAT first
 
-- **Status:** accepted (run 1 done; the 2,000-story check of the weak features is running)
+- **Status:** accepted
 - **Date:** 2026-12-01
 - **Decided by:** the author (no QAT until the model is shown to learn the orders in full precision)
 - **Links:** builds on ADR-024, ADR-026, ADR-029, ADR-030
@@ -77,8 +77,26 @@ The language after the stage: V2 valid bpb 0.4931 (4,000 stories) against the ba
 - Dialogue, bad ending and moral are heard close to the dataset (0.82–0.91 of its gap, with the plot in the order).
 - Foreshadowing and conflict are heard weakly (0.28–0.58). These are also the two weakest detectors (AUC 0.77 and
   0.80); the normalization by the dataset's gap takes the detector into account, so the weakness is the model's.
-- Twist is not settled: 22 requests in 600; heard fully in the studio order (1.01) and weakly in the full one (0.36).
-  The 2,000-story check gives about 75 requests.
+- Twist on 600 stories was not settled (22 requests); the 2,000-story check below settles it.
+
+The same run on 2,000 clean "write" pairs (`instruct_eval_n2000.json`), the gap ratio with its standard error:
+
+| Feature | requested of 2,000 | tuned, full | tuned, studio |
+|---|---|---|---|
+| Dialogue | 823 | 86/19 (0.87 ± 0.02) | 96/30 (0.84 ± 0.02) |
+| BadEnding | 208 | 90/26 (0.83 ± 0.03) | 68/24 (0.57 ± 0.04) |
+| MoralValue | 185 | 91/20 (0.93 ± 0.03) | 70/3 (0.87 ± 0.04) |
+| Twist | 80 | 40/10 (0.41 ± 0.07) | 80/16 (0.85 ± 0.06) |
+| Foreshadowing | 183 | 58/33 (0.63 ± 0.10) | 46/27 (0.49 ± 0.10) |
+| Conflict | 200 | 77/51 (0.57 ± 0.07) | 48/28 (0.42 ± 0.08) |
+
+Words found 74.9% (full) and 80.6% (studio), all words 40.9% and 50.6%, chance 2.4–2.5%; ended itself 99.4% and
+99.8%.
+
+- Strong: dialogue, moral (0.84–0.93 in both orders), bad ending with the plot (0.83).
+- Weak in both orders: foreshadowing (0.49–0.63) and conflict (0.42–0.57).
+- Twist depends on the order: 0.85 without the plot, 0.41 with it. The plot of a twist story usually does not say
+  "twist", and the model follows the plot; the bad ending is the opposite (the plot names the sad end).
 - The studio order was never seen in training and still works, for the words better than the full one: without the
   plot the model has nothing to copy and builds the story around the words. The bad ending is heard worse without the
   plot (0.63 against 0.85): with the plot the ending is already in the order.
@@ -90,7 +108,7 @@ The language after the stage: V2 valid bpb 0.4931 (4,000 stories) against the ba
 
 Accepted: the instruction stage goes in full precision first; the model learns the orders without QAT. Run 1
 (`runs/sft-umolt32-ds-120M`) is the reference for the next steps: the weak features are the candidates to drop
-(the next ADR), and the QAT branch is measured against this run.
+(the next ADR: foreshadowing and conflict), and the QAT branch is measured against this run.
 
 ## Data and commits
 
