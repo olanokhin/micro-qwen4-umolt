@@ -71,11 +71,12 @@ class Prefetch:
         return self.q.get()
 
 
-def make_eval_fn(model):
-    """Compiled per-token loss of a padded batch; the model's weights are inputs, so it follows the training."""
+def make_eval_fn(model, loops=None):
+    """Compiled per-token loss of a padded batch; the model's weights are inputs, so it follows the training.
+    loops: how many loops to unroll (looped models; None: the training count)."""
     @partial(mx.compile, inputs=[model.state])
     def f(x, p, y):
-        return cross_entropy_rows(model(x, p), y)
+        return cross_entropy_rows(model(x, p, loops=loops), y)
     return f
 
 
@@ -129,6 +130,10 @@ def main():
     ap.add_argument("--eval-every", type=float, default=10e6, help="tokens")
     ap.add_argument("--eval-docs", type=int, default=1000, help="held-out stories during training")
     ap.add_argument("--final-docs", type=int, default=5000, help="held-out stories at the end")
+    ap.add_argument("--final-loops", default="4,8",
+                    help="looped kv models: also evaluate at the end with these loop counts; generation runs the "
+                         "recurrence in token order, which the unroll approaches as loops grow (the last one is the "
+                         "headline bpb)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--init", type=Path, default=None, help="start from these weights (safetensors of the same config)")
     ap.add_argument("--dtype", choices=["float32", "bfloat16"], default="bfloat16",
@@ -195,9 +200,15 @@ def main():
 
     def loss_fn(params, x, y, p, m):
         compute.update(tree_map(cast, params))
+        n = mx.maximum(mx.sum(m), 1.0)
+        if cfg.loops > 1:                           # loop forcing (MoLT): every loop predicts the next token
+            logits, aux = compute.forward_loops(x, p)
+            w = cfg.loop_weights or [1.0] * cfg.loops
+            ce = sum(wi * mx.sum(cross_entropy_rows(l, y) * m) for wi, l in zip(w, logits)) / sum(w)
+            return ce / n + aux
         logits = compute(x, p)
         ce = cross_entropy_rows(logits, y)          # fp32 math on bf16 logits, no fp32 copy (micro_qwen4/ce_kernel.py)
-        return mx.sum(ce * m) / mx.maximum(mx.sum(m), 1.0) + compute.aux_loss()
+        return mx.sum(ce * m) / n + compute.aux_loss()
 
     opt.init(model.trainable_parameters())
     vg = mx.value_and_grad(loss_fn)
@@ -279,6 +290,13 @@ def main():
         if (step + 1) % eval_every == 0 and step + 1 < total:
             log_eval(step + 1, (step + 1) * tok_per_step, "main", evaluate(eval_fn, vdocs))
     ev = evaluate(eval_fn, fdocs)
+    if cfg.loops > 1 and cfg.loop_mode == "kv" and a.final_loops:
+        by_loops = {cfg.loops: ev["bpb"]}
+        for L in (int(v) for v in a.final_loops.split(",")):
+            ev = evaluate(make_eval_fn(model, L), fdocs)
+            by_loops[L] = ev["bpb"]
+            print(f"[eval loops {L}] bpb {ev['bpb']:.4f}", flush=True)
+        ev["bpb_by_loops"] = by_loops
     log_eval(total, total * tok_per_step, "final", ev)
     (a.out / "eval.json").write_text(json.dumps({"tokens": total * tok_per_step, **ev}))
     model.save_weights(str(a.out / "model.safetensors"))

@@ -97,3 +97,45 @@ def test_causal():
     x1 = mx.array([toks]); x2 = mx.array([toks[:40] + [7] * 20])
     p = mx.array([positions(toks)])
     assert maxdiff(m(x1, p)[:, :40], m(x2, p)[:, :40]) < 1e-5
+
+
+def test_loops_one_equals_plain():
+    """loops=1 through forward_loops is the plain model."""
+    m = small_model()
+    toks = [0] + list(range(1, 40))
+    x = mx.array([toks]); p = mx.array([positions(toks)])
+    assert maxdiff(m.forward_loops(x, p, loops=1)[0][-1], m(x, p)) < 1e-6
+
+
+def test_loop_kv_generation_is_the_recurrence():
+    """MoLT-KV: one pass per token with cached memory equals the parallel unroll with as many loops as tokens
+    (token t settles at loop t + 1), stories stay isolated, and the n-gram layer and MoE work inside the loops."""
+    moe = {"num_experts": 4, "experts_per_token": 2, "expert_size": 32, "shared_expert_size": 32}
+    ng = {"ngram_orders": [2, 3], "ngram_rows": [64, 128], "ngram_heads": 2, "ngram_dim": 8}
+    for kw in ({}, {"loop_exit": 2}, {**moe, **ng}):
+        m = small_model(loops=2, **kw)
+        if kw.get("ngram_orders"):
+            m.ngram.table.weight = mx.random.normal(m.ngram.table.weight.shape)
+        for i in m.readers:                          # memory big enough to matter
+            m.layers[i].mixer.mem_v_proj.weight = mx.random.normal(m.layers[i].mixer.mem_v_proj.weight.shape) * 0.3
+        rng = np.random.default_rng(1)
+        a = [0] + [int(t) for t in rng.integers(1, 300, 9)]
+        b = [0] + [int(t) for t in rng.integers(1, 300, 7)]
+        toks = a + b
+        x = mx.array([toks]); p = mx.array([positions(toks)])
+        unroll = m(x, p, loops=len(a))
+        caches = [dict() for _ in m.layers]
+        steps = mx.stack([m.step(t, pp, caches) for t, pp in zip(toks, positions(toks))])
+        assert maxdiff(steps, unroll[0]) < 2e-3, kw
+        one = m(x, p, loops=1)                       # the memory changes the predictions
+        assert maxdiff(one[0, :1], unroll[0, :1]) < 2e-3 and maxdiff(one[0, :len(a)], unroll[0, :len(a)]) > 1e-3
+        alone = m(mx.array([b]), mx.array([positions(b)]), loops=len(a))
+        assert maxdiff(unroll[0, len(a):], alone[0]) < 2e-3, kw
+
+
+def test_loop_residual_runs():
+    m = small_model(loops=2, loop_mode="residual")
+    toks = [0] + list(range(1, 30))
+    x = mx.array([toks]); p = mx.array([positions(toks)])
+    logits, aux = m.forward_loops(x, p)
+    assert len(logits) == 2 and maxdiff(logits[0], logits[1]) > 1e-3

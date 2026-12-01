@@ -61,6 +61,20 @@ class Config:
     ngram_conv: int = 0                    # kernel of the short depthwise conv on the gated value (dilation = the
                                            # largest order, SiLU, zero init, added); 0: none
     ngram_muon: bool = False               # key and value projections on Muon (scripts/train.py), else AdamW
+    # loops (plan, V6; MoLT, arXiv 2611.34923). The whole stack runs `loops` times with shared weights.
+    #   kv        MoLT-KV: every loop restarts from the embeddings; the reader (attention) layers of loops 2+ read
+    #             memory keys and values projected from the previous loop's output at earlier positions of the
+    #             story (j < t) plus their own key and value at t, in one softmax. Generation needs one pass per
+    #             token: the memory of earlier tokens is cached, the token's own memory is appended after its pass.
+    #   residual  the plain looped model: loop r starts from the previous loop's normalized output (reference only:
+    #             generation needs `loops` passes per token)
+    loops: int = 1
+    loop_mode: str = "kv"
+    loop_weights: list | None = None       # loss weight of each loop (MoLT: 1:1 or 1:2); None: all equal
+    loop_detach: bool = False              # no gradient through the memory into the previous loop
+    loop_exit: int | None = None           # memory source: the output after this many layers (own RMSNorm);
+                                           # None: the final normalized output, the one the LM head reads
+    loop_readers: list | None = None       # layers that read the memory (attention layers only); None: all of them
     rms_eps: float = 1e-6
     init_std: float = 0.02
 
@@ -321,10 +335,60 @@ class Attention(nn.Module):
         o = o.transpose(0, 2, 1, 3).reshape(B, T, H * D)
         return self.o_proj(o * mx.sigmoid(gate))
 
-    def __call__(self, x, pos, mask=None, recurrent=False):
+    def __call__(self, x, pos, mask=None, recurrent=False, mem=None):
         q, k, v, gate = self._qkv(x, pos)
+        if mem is not None:
+            return self._out(self._read_memory(q, k, v, *mem), gate)
         o = mx.fast.scaled_dot_product_attention(q, k, v, scale=self.c.head_dim ** -0.5, mask=mask)
         return self._out(o, gate)
+
+    def add_memory(self):
+        c = self.c
+        self.mem_k_proj = nn.Linear(c.hidden_size, c.attn_kv_heads * c.head_dim, bias=False)
+        self.mem_v_proj = nn.Linear(c.hidden_size, c.attn_kv_heads * c.head_dim, bias=False)
+        self.mem_k_norm = RMSNorm(c.head_dim, c.rms_eps)
+
+    def memory_kv(self, z, pos):
+        """Memory keys and values from the previous loop's output z (B, T, hidden): (B, kv_heads, T, D)."""
+        c = self.c
+        B, T, _ = z.shape
+        k = self.mem_k_norm(self.mem_k_proj(z).reshape(B, T, c.attn_kv_heads, c.head_dim)).transpose(0, 2, 1, 3)
+        k = rope(k, pos, c.rotary_dim, c.rope_theta)
+        v = self.mem_v_proj(z).reshape(B, T, c.attn_kv_heads, c.head_dim).transpose(0, 2, 1, 3)
+        return k, v
+
+    def _read_memory(self, q, k, v, mk, mv, smask):
+        """One softmax over the memory at j < t (smask: (B, 1, Tq, Tm) or None) and the own key at t."""
+        scale = self.c.head_dim ** -0.5
+        rep = q.shape[1] // mk.shape[1]
+        if rep > 1:
+            mk, mv = mx.repeat(mk, rep, axis=1), mx.repeat(mv, rep, axis=1)
+            k, v = mx.repeat(k, rep, axis=1), mx.repeat(v, rep, axis=1)
+        qf = q.astype(mx.float32)
+        s_mem = (qf @ mk.astype(mx.float32).swapaxes(-1, -2)) * scale            # (B, H, Tq, Tm)
+        if smask is not None:
+            s_mem = mx.where(smask, s_mem, -mx.inf)
+        s_own = mx.sum(qf * k.astype(mx.float32), axis=-1, keepdims=True) * scale  # (B, H, Tq, 1)
+        p = mx.softmax(mx.concatenate([s_mem, s_own], axis=-1), axis=-1)
+        o = p[..., :-1] @ mv.astype(mx.float32) + p[..., -1:] * v.astype(mx.float32)
+        return o.astype(q.dtype)
+
+    def step_memory(self, x, pos, cache):
+        """Generation with loops: the memory of earlier tokens of the story is in cache["mk"], cache["mv"]."""
+        q, k, v, gate = self._qkv(x, pos)
+        if int(pos[0, 0]) == 0:
+            cache.pop("mk", None); cache.pop("mv", None)
+        if "mk" in cache:
+            o = self._read_memory(q, k, v, cache["mk"], cache["mv"], None)
+        else:
+            o = v.astype(q.dtype) if q.shape[1] == v.shape[1] else mx.repeat(v, q.shape[1] // v.shape[1], axis=1)
+        return self._out(o, gate)
+
+    def append_memory(self, z, pos, cache):
+        mk, mv = self.memory_kv(z, pos)
+        if "mk" in cache:
+            mk = mx.concatenate([cache["mk"], mk], axis=2); mv = mx.concatenate([cache["mv"], mv], axis=2)
+        cache["mk"], cache["mv"] = mk, mv
 
     def step(self, x, pos, cache):
         q, k, v, gate = self._qkv(x, pos)
@@ -478,12 +542,14 @@ class Block(nn.Module):
         self.mixer = GatedDeltaNet(c) if kind == "gdn" else Attention(c)
         self.mlp = MoE(c) if c.num_experts else MLP(c.hidden_size, c.intermediate_size)
 
-    def __call__(self, x, pos, mask, recurrent=False):
-        x = x + self.mixer(self.input_layernorm(x), pos, mask, recurrent)
+    def __call__(self, x, pos, mask, recurrent=False, mem=None):
+        h = self.input_layernorm(x)
+        x = x + (self.mixer(h, pos, mask, recurrent) if mem is None else self.mixer(h, pos, mem=mem))
         return x + self.mlp(self.post_attention_layernorm(x))
 
-    def step(self, x, pos, cache):
-        x = x + self.mixer.step(self.input_layernorm(x), pos, cache)
+    def step(self, x, pos, cache, memory=False):
+        h = self.input_layernorm(x)
+        x = x + (self.mixer.step_memory(h, pos, cache) if memory else self.mixer.step(h, pos, cache))
         return x + self.mlp(self.post_attention_layernorm(x))
 
 
@@ -496,23 +562,64 @@ class Model(nn.Module):
         self.norm = RMSNorm(c.hidden_size, c.rms_eps)
         if c.ngram_orders:
             self.ngram = NGram(c)
+        types = c.layer_types()
+        self.readers = []
+        if c.loops > 1 and c.loop_mode == "kv":
+            self.readers = list(c.loop_readers) if c.loop_readers is not None else [i for i, t in enumerate(types) if t == "full"]
+            assert self.readers and all(types[i] == "full" for i in self.readers), "loop readers must be attention layers"
+            for i in self.readers:
+                self.layers[i].mixer.add_memory()
+            if c.loop_exit is not None:
+                self.mem_norm = RMSNorm(c.hidden_size, c.rms_eps)
 
     @staticmethod
-    def doc_mask(pos):
-        """(B, 1, T, T) boolean: causal and inside the same story (story id = number of story starts so far)."""
+    def doc_mask(pos, k=0):
+        """(B, 1, T, T) boolean: causal (k=0: j <= t, k=1: j < t) and inside the same story (story id = number of
+        story starts so far)."""
         doc = mx.cumsum((pos == 0).astype(mx.int32), axis=1)
         T = pos.shape[1]
-        causal = _tri(T, 0)
+        causal = _tri(T, k)
         return (causal[None] & (doc[:, :, None] == doc[:, None, :]))[:, None]
 
-    def __call__(self, tokens, pos, recurrent=False):
-        h = self.embed_tokens(tokens)
-        mask = self.doc_mask(pos) if "full" in self.c.layer_types() else None
+    def _pass(self, h, tokens, pos, mask, recurrent, mem):
+        """One traversal of the stack; returns the output and the memory source (loop_exit) when it is inside."""
+        src = None
         for i, layer in enumerate(self.layers):
             if self.c.ngram_orders and i == self.c.ngram_layer:
                 h = self.ngram(h, tokens, pos)
-            h = layer(h, pos, mask, recurrent)
-        return self.embed_tokens.as_linear(self.norm(h))
+            h = layer(h, pos, mask, recurrent, mem.get(i) if mem else None)
+            if self.c.loop_exit is not None and i + 1 == self.c.loop_exit:
+                src = self.mem_norm(h)
+        return h, src
+
+    def forward_loops(self, tokens, pos, loops=None, recurrent=False, all_logits=True):
+        """Logits of every loop (or of the last one) and the mean MoE balance term over the loops."""
+        c = self.c
+        loops = loops or c.loops
+        e = self.embed_tokens(tokens)
+        mask = self.doc_mask(pos) if "full" in c.layer_types() else None
+        smask = self.doc_mask(pos, 1) if loops > 1 and self.readers else None
+        logits, aux, mem, z = [], [], None, None
+        for r in range(loops):
+            h = z if (r > 0 and c.loop_mode == "residual") else e
+            h, src = self._pass(h, tokens, pos, mask, recurrent, mem)
+            z = self.norm(h)
+            if all_logits or r == loops - 1:
+                logits.append(self.embed_tokens.as_linear(z))
+            aux.append(self.aux_loss())
+            if self.readers and r < loops - 1:
+                src = z if src is None else src
+                if c.loop_detach:
+                    src = mx.stop_gradient(src)
+                mem = {i: self.layers[i].mixer.memory_kv(src, pos) + (smask,) for i in self.readers}
+        return logits, sum(aux) / len(aux)
+
+    def __call__(self, tokens, pos, recurrent=False, loops=None):
+        if self.c.loops == 1 and not loops:
+            h, _ = self._pass(self.embed_tokens(tokens), tokens, pos,
+                              self.doc_mask(pos) if "full" in self.c.layer_types() else None, recurrent, None)
+            return self.embed_tokens.as_linear(self.norm(h))
+        return self.forward_loops(tokens, pos, loops, recurrent, all_logits=False)[0][-1]
 
     def step(self, token, pos, caches):
         """One token at a time (generation and checks): token, pos are ints; caches is a list of dicts."""
@@ -526,11 +633,18 @@ class Model(nn.Module):
             nmax = max(self.c.ngram_orders)
             del hist[:-nmax]
             th = mx.array([[0] * (nmax - len(hist)) + hist]); ph = mx.array([[pos - nmax + 1 + i for i in range(nmax)]])
+        assert not (self.c.loops > 1 and self.c.loop_mode == "residual"), "the residual loop has no one-pass generation"
+        src = None
         for i, (layer, cache) in enumerate(zip(self.layers, caches)):
             if self.c.ngram_orders and i == self.c.ngram_layer:
                 h = self.ngram(h, None, None, e=self.ngram.memory(th, ph)[:, -1:], cache=caches[0], p=pos)
-            h = layer.step(h, p, cache)
-        return self.embed_tokens.as_linear(self.norm(h))[0, -1]
+            h = layer.step(h, p, cache, memory=i in self.readers)
+            if self.readers and self.c.loop_exit is not None and i + 1 == self.c.loop_exit:
+                src = self.mem_norm(h)
+        z = self.norm(h)
+        for i in self.readers:                             # this token's memory, for the tokens after it
+            self.layers[i].mixer.append_memory(z if src is None else src, p, caches[i])
+        return self.embed_tokens.as_linear(z)[0, -1]
 
     def aux_loss(self):
         if not self.c.num_experts:
