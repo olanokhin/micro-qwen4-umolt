@@ -145,3 +145,18 @@ def test_loop_residual_runs():
     x = mx.array([toks]); p = mx.array([positions(toks)])
     logits, aux = m.forward_loops(x, p)
     assert len(logits) == 2 and maxdiff(logits[0], logits[1]) > 1e-3
+
+
+def test_fused_memory_read_equals_reference():
+    """The training path of the memory read (fused attention, diagonal blocks) equals the explicit softmax."""
+    from micro_qwen4.model import Attention
+    m = small_model(loops=2)
+    a = m.layers[3].mixer
+    B, H, G, T, D = 2, 2, 1, 40, 32
+    mx.random.seed(5)
+    q = mx.random.normal((B, H, T, D)); k, v, mk, mv = (mx.random.normal((B, G, T, D)) for _ in range(4))
+    depth = [(mx.random.normal((B, G, T, D)), mx.random.normal((B, G, T, D))) for _ in range(2)]
+    toks = [0] + list(range(1, 20)) + [0] + list(range(1, 20))
+    smask = Model.doc_mask(mx.array([positions(toks)] * B), 1)
+    for dep in ((), depth):
+        assert maxdiff(a._read_memory(q, k, v, mk, mv, smask, dep), a._read_memory_ref(q, k, v, mk, mv, smask, dep)) < 1e-4

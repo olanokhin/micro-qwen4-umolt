@@ -79,9 +79,10 @@ class Config:
                                            # write strength) and adds its read with the layer's query to the output
     loop_depth: bool = False               # MoDA: attention readers also see the local key/value of every earlier
                                            # layer at the same token (depth projections on those layers)
-    loop_decoder: int = 0                  # U-MoLT: the last N layers are a cross-only decoder: queries from the
-                                           # residual, keys/values from the normed encoder output (j <= t); the
-                                           # encoder output is also the memory source
+    loop_decoder: int = 0                  # U-MoLT: the last N layers are the decoder; its attention layers are
+                                           # cross-only (queries from the residual, keys/values from the normed
+                                           # encoder output, j <= t), its GDN layers stay ordinary (as U-MoLT-CT1 on
+                                           # Qwen3.5); the encoder output is also the memory source
     rms_eps: float = 1e-6
     init_std: float = 0.02
 
@@ -94,7 +95,8 @@ class Config:
                 full = {self.num_layers - 1}
         types = ["full" if l in full else "gdn" for l in range(self.num_layers)]
         for l in range(self.num_layers - self.loop_decoder, self.num_layers):
-            types[l] = "cross"
+            if types[l] == "full":
+                types[l] = "cross"
         return types
 
     def to_dict(self):
@@ -196,6 +198,8 @@ def gdn_chunk(q, k, v, g, beta, chunk=64):
     return out.transpose(0, 2, 1, 3)
 
 
+import os
+_MEM_REF = os.environ.get("MQ4_MEM_REF") == "1"   # speed comparison: the explicit fp32 memory read in training
 RESET_G = -60.0        # log-decay at the first token of a story: exp(-60) wipes the state from the previous story
 
 
@@ -347,6 +351,8 @@ class GatedDeltaNet(nn.Module):
 
 def rope(x, pos, rotary_dim, theta):
     """Partial RoPE on the first rotary_dim dims of each head, rotate-half layout (as transformers). x: (B, H, T, D)."""
+    if rotary_dim == 0:                                                 # NoPE
+        return x
     half = rotary_dim // 2
     inv = 1.0 / (theta ** (mx.arange(0, half, dtype=mx.float32) / half))
     ang = pos.astype(mx.float32)[:, None, :, None] * inv                # (B, 1, T, half)
@@ -441,7 +447,19 @@ class Attention(nn.Module):
 
     def _read_memory(self, q, k, v, mk, mv, smask, depth=()):
         """One softmax over the memory at j < t (smask: (B, 1, Tq, Tm) or None; mk None: no memory), the own key at
-        t and the depth keys at t (list of (k, v), (B, kv_heads, Tq, D))."""
+        t and the depth keys at t (list of (k, v), (B, kv_heads, Tq, D)). Training (a mask): the fused attention
+        kernel over [memory | own | depth...] keys, the own and depth blocks masked to their diagonal."""
+        if mk is not None and smask is not None and not _MEM_REF:
+            T = q.shape[2]
+            eye = mx.broadcast_to(mx.eye(T, dtype=mx.bool_)[None, None], smask.shape)
+            mask = mx.concatenate([smask] + [eye] * (1 + len(depth)), axis=-1)
+            keys = mx.concatenate([mk, k] + [dk for dk, _ in depth], axis=2).astype(q.dtype)
+            vals = mx.concatenate([mv, v] + [dv for _, dv in depth], axis=2).astype(q.dtype)
+            return mx.fast.scaled_dot_product_attention(q, keys, vals, scale=self.c.head_dim ** -0.5, mask=mask)
+        return self._read_memory_ref(q, k, v, mk, mv, smask, depth)
+
+    def _read_memory_ref(self, q, k, v, mk, mv, smask, depth=()):
+        """The same with explicit fp32 math (generation, and the reference for the test)."""
         scale = self.c.head_dim ** -0.5
         rep = q.shape[1] // k.shape[1]
         r = (lambda a: mx.repeat(a, rep, axis=1).astype(mx.float32)) if rep > 1 else (lambda a: a.astype(mx.float32))

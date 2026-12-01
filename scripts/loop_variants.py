@@ -20,7 +20,7 @@ VARIANTS = {                                    # name: (config changes, from th
     "res2": ({"loops": 2, "loop_mode": "residual"}, True),
     "kv-gdn": ({"loops": 2, "loop_readers": [0, 1, 2, 3, 4]}, True),     # every layer reads the memory
     "kv-moda": ({"loops": 2, "loop_depth": True}, True),                 # + depth key/value of layers 0-2
-    "umolt": ({"loops": 2, "loop_decoder": 1}, True),                    # layer 4 becomes a cross-only decoder
+    "umolt": ({"loops": 2, "loop_decoder": 1, "full_attention_layers": [3, 4]}, True),   # layer 4: cross-only decoder
 }
 
 ap = argparse.ArgumentParser()
