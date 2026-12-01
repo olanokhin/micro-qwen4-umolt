@@ -1,0 +1,144 @@
+{
+ "pairs": {
+  "write": 1733560,
+  "summarize": 742773,
+  "studio": 1334694
+ },
+ "unparsed": 0,
+ "window": 512,
+ "frame_tokens": 3,
+ "write": {
+  "order_verbal": {
+   "mean": 68.0,
+   "median": 66,
+   "p95": 102,
+   "p99": 119,
+   "max": 205
+  },
+  "order_service": {
+   "mean": 45.8,
+   "median": 44,
+   "p95": 72,
+   "p99": 86,
+   "max": 181
+  },
+  "saved_per_order": {
+   "mean": 22.2,
+   "median": 24,
+   "p95": 35,
+   "p99": 39,
+   "max": 51
+  },
+  "answer": {
+   "mean": 206.9,
+   "median": 184,
+   "p95": 395,
+   "p99": 590,
+   "max": 1840
+  },
+  "fit_verbal": 0.961,
+  "fit_service": 0.9677,
+  "answer_share_of_pair_verbal": 0.7335,
+  "answer_share_of_pair_service": 0.7995,
+  "text_parts_mean": {
+   "words": 2.4,
+   "plot": 36.3,
+   "sentence": 3.8,
+   "features_per_order": 0.76
+  },
+  "with_plot_share": 1.0
+ },
+ "summarize": {
+  "order_verbal": {
+   "mean": 220.8,
+   "median": 198,
+   "p95": 409,
+   "p99": 603,
+   "max": 1874
+  },
+  "order_service": {
+   "mean": 207.8,
+   "median": 185,
+   "p95": 396,
+   "p99": 590,
+   "max": 1861
+  },
+  "saved_per_order": {
+   "mean": 13.0,
+   "median": 13,
+   "p95": 13,
+   "p99": 13,
+   "max": 13
+  },
+  "answer": {
+   "mean": 36.4,
+   "median": 35,
+   "p95": 58,
+   "p99": 71,
+   "max": 143
+  },
+  "fit_verbal": 0.9664,
+  "fit_service": 0.9697,
+  "answer_share_of_pair_verbal": 0.1458,
+  "answer_share_of_pair_service": 0.1544
+ },
+ "studio": {
+  "order_verbal": {
+   "mean": 24.6,
+   "median": 27,
+   "p95": 34,
+   "p99": 37,
+   "max": 50
+  },
+  "order_service": {
+   "mean": 5.7,
+   "median": 6,
+   "p95": 9,
+   "p99": 10,
+   "max": 15
+  },
+  "saved_per_order": {
+   "mean": 18.9,
+   "median": 21,
+   "p95": 26,
+   "p99": 28,
+   "max": 39
+  },
+  "answer": {
+   "mean": 211.4,
+   "median": 185,
+   "p95": 417,
+   "p99": 608,
+   "max": 1840
+  },
+  "fit_verbal": 0.9708,
+  "fit_service": 0.9753,
+  "answer_share_of_pair_verbal": 0.8747,
+  "answer_share_of_pair_service": 0.9563,
+  "text_parts_mean": {
+   "words": 3.1,
+   "plot": 0.0,
+   "sentence": 0.0,
+   "features_per_order": 0.99
+  },
+  "with_plot_share": 0.0
+ }
+}
+      237.97 real      1679.14 user        13.49 sys
+          1797963776  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              544757  page reclaims
+                 107  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  24  voluntary context switches
+             1731055  involuntary context switches
+      16016002237384  instructions retired
+       5344959183530  cycles elapsed
+          1841907464  peak memory footprint
