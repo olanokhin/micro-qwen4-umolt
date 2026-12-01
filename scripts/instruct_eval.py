@@ -15,7 +15,9 @@ base never saw (`clean`, ADR-029).
      chance level: the words of ANOTHER pair counted in this story;
    - ended: the model closed the story itself (<|endoftext|>) within --max-new tokens;
    - per feature: share of stories where the detector (experiments/instruct-eval/features.py) finds the feature, when
-     requested and when not; the same rates of the dataset's own stories are the reference.
+     requested and when not; the same rates of the dataset's own stories are the reference. With features left out
+     of the orders (ADR-032, `features_all` in valid.jsonl) the pool and the picks stay those of the full data, and the
+     rates are also given by the dataset's label (the original story had the feature or not).
 """
 import argparse, json, math, re, time
 from pathlib import Path
@@ -133,12 +135,13 @@ def main():
         res[f"answer_bpb_{task}_clean"] = round(answer_bpb(model, clean), 4)
         print(f"answer bpb {task} (clean, {len(clean)} pairs): {res[f'answer_bpb_{task}_clean']}", flush=True)
 
-    pool = [d for d in valid if d["task"] == "write" and d["clean"] and (d["words"] or d["features"])]
+    pool = [d for d in valid if d["task"] == "write" and d["clean"] and (d["words"] or d.get("features_all", d["features"]))]
     rng = np.random.default_rng(a.seed)
     pick = [pool[i] for i in rng.permutation(len(pool))[: a.n]]
     for kind in a.kinds.split(","):
         W = A = C = tot = E = 0
         hits = {f: [0, 0, 0, 0] for f in FEATS}          # detected when asked, asked, detected when not asked, not asked
+        lab = {f: [0, 0, 0, 0] for f in FEATS}           # the same by the dataset's label
         lengths = []
         for j, d in enumerate(pick):
             if kind == "full":
@@ -162,6 +165,8 @@ def main():
             for k, f in enumerate(FEATS):
                 asked = f in d["features"]
                 hits[f][0 if asked else 2] += bool(found[k]); hits[f][1 if asked else 3] += 1
+                had = f in d.get("features_all", d["features"])
+                lab[f][0 if had else 2] += bool(found[k]); lab[f][1 if had else 3] += 1
             if j % 100 == 99:
                 print(f"  {kind}: {j + 1}/{len(pick)} ({time.time() - t0:.0f} s)", flush=True)
         n_w = sum(1 for d in pick if d["words"])
@@ -174,6 +179,10 @@ def main():
                                 "detected_when_not_asked": round(dn / max(nn, 1), 4),
                                 "dataset_when_asked": ref[f]["detected_when_requested"],
                                 "dataset_when_not_asked": ref[f]["detected_when_not_requested"]}
+            if "features_all" in pick[0]:
+                da, na, dn, nn = lab[f]
+                r["features"][f].update({"labeled": na, "detected_when_labeled": round(da / max(na, 1), 4),
+                                         "detected_when_not_labeled": round(dn / max(nn, 1), 4)})
         res[kind] = r
         print(kind, json.dumps(r), flush=True)
     res["seconds"] = round(time.time() - t0)

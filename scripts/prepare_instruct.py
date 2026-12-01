@@ -18,6 +18,9 @@ it); conclusions are drawn on the clean part.
 Inputs: micro-qwen3's chat copy of the official Instruct train file (its template is parsed back to the fields exactly),
 the official TinyStories-Instruct-valid.txt and TinyStoriesV2-GPT4-valid.txt, and the V2 train copy for the flag.
 Writes: train.bin / train.used.bin (as the base), valid.jsonl, tokenizer.json (the base's), meta.json with the token map.
+
+--drop-features (ADR-032): the named features are left out of every order, train and valid; the stories stay. Their
+service tokens stay reserved, never seen. valid.jsonl keeps the dataset's labels in `features_all` for the metrics.
 """
 import argparse, hashlib, json, re, shutil, sys, time
 from pathlib import Path
@@ -93,6 +96,13 @@ def from_fields(doc):
             "plot": fields.get("Summary"), "sentence": fields.get("Random sentence")}
 
 
+DROP = set()
+
+
+def kept(feats):
+    return [x for x in feats if x not in DROP]
+
+
 def encode(pairs, tok):
     """-> list of (ids, answer start) for each pair; ids = [EOT, USER, ..., ASSISTANT, answer...]."""
     texts = []
@@ -109,7 +119,7 @@ def encode(pairs, tok):
         q = [0, T["USER"]]
         if p["task"] == "write":
             if p["words"]: q += [T["WORDS"]] + a
-            if p["features"]: q += [T["FEATURES"]] + [T[FEATURE_TOK[x]] for x in p["features"]]
+            if kept(p["features"]): q += [T["FEATURES"]] + [T[FEATURE_TOK[x]] for x in kept(p["features"])]
             if p["plot"]: q += [T["PLOT"]] + b
             if p["sentence"]: q += [T["SENTENCE"]] + c
         else:
@@ -124,7 +134,10 @@ def main():
     ap.add_argument("--base", type=Path, required=True, help="base data dir (its tokenizer.json)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--limit", type=int, default=0, help="first N training records (a quick check)")
+    ap.add_argument("--drop-features", default="", help="features left out of the orders, e.g. Foreshadowing,Conflict")
     a = ap.parse_args()
+    DROP.update(x for x in a.drop_features.split(",") if x)
+    assert DROP <= set(FEATURE_TOK), DROP
     t0 = time.time()
     a.out.mkdir(parents=True, exist_ok=True)
     tok = Tokenizer.from_file(str(a.base / "tokenizer.json"))
@@ -201,14 +214,15 @@ def main():
             rec = {"i": i, "task": p["task"], "ids": ids, "answer_start": qa, "answer_bytes": len(p["answer"].encode()) + 1,
                    "clean": clean}
             if p["task"] == "write":
-                rec["features"] = p["features"]
+                rec["features"] = kept(p["features"])
+                if DROP: rec["features_all"] = p["features"]
                 rec["words"] = [x.strip() for x in p["words"].split(",") if x.strip()] if p["words"] else []
             f.write(json.dumps(rec) + "\n"); nv += 1; n_clean += clean
     print(f"valid: {len(docs):,} records, {nv:,} fit {WIN}, {n_clean:,} clean", flush=True)
 
     meta = {"dataset": "TinyStoriesInstruct, official train / valid; pairs whose story is in TinyStories V2 valid "
                        "dropped from train (ADR-029)", "vocab_text": 4096, "eot_id": 0, "model_vocab": 4128,
-            "service_tokens": T, "window": WIN, "train_records": n_rec, "train_dropped_v2_valid": n_leak,
+            "service_tokens": T, "dropped_features": sorted(DROP), "window": WIN, "train_records": n_rec, "train_dropped_v2_valid": n_leak,
             "train_unparsed": n_bad, "train_too_long": n_long, "train_pairs": n_pairs, "train_pairs_by_task_before_length_filter": by_task,
             "train_tokens": n_tok, "train_answer_tokens": int(ans_tok), "windows": int(n_win),
             "valid_records": len(docs), "valid_pairs": nv, "valid_clean": n_clean}

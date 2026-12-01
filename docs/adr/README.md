@@ -56,6 +56,7 @@ ADR-026 on they are written when the fork appears.
 | [029](029-instruct-data.md) | Instruction data: whole Instruct pairs, clean held-out sets | accepted | 2026-12-01 |
 | [030](030-instruction-metrics.md) | Instruction metrics: every instruction measured on its own | accepted | 2026-12-01 |
 | [031](031-clean-instruction-stage.md) | Instruction stage without QAT first | accepted | 2026-12-01 |
+| [032](032-drop-weak-features.md) | Drop the weak features from the orders | proposed | 2026-12-02 |
 
 <!-- tree -->
 ## Decision tree
@@ -99,6 +100,8 @@ flowchart TD
   A029["<b>ADR-029</b> Instruction data: whole Instruct pairs, clean held-out sets<br/>· random windows, as in the published micro-qwen3 (control)<br/>· whole pairs without cleaning<br/>✓ whole pairs, held-out stories removed from training, judged on the clean part"]
   A030["<b>ADR-030</b> Instruction metrics: every instruction measured on its own<br/>· answer bpb only (control)<br/>· quotes for dialogue only, as in micro-qwen3<br/>✓ bpb + words + ending + a detector per feature, requested against not requested"]
   A031["<b>ADR-031</b> Instruction stage without QAT first<br/>· instruction stage with QAT from the start, as micro-qwen3 (control)<br/>✓ instruction stage in full precision first, QAT later on top of it<br/>✓ orders with the fields as in the dataset, to find the ceiling<br/>· field dropout (only if a run shows the need)"]
+  A032["<b>ADR-032</b> Drop the weak features from the orders<br/>· all six features (control, run 1)<br/>✓ foreshadowing and conflict dropped<br/>· twist dropped too"]
+  class A032 open
   A002 --> A003
   A003 --> A004
   A005 --> A006
@@ -134,6 +137,7 @@ flowchart TD
   A029 --> A030
   A026 --> A031
   A030 --> A031
+  A031 --> A032
   classDef old fill:#eee,color:#888,stroke:#bbb
   classDef open stroke-dasharray:4 3,stroke-width:2px
 ```
@@ -170,5 +174,6 @@ flowchart TD
 - [ADR-028](028-order-service-tokens.md) Orders made of service tokens (2026-12-01, accepted): chosen order made of service tokens; against: order in words, as in micro-qwen3 (control); builds on ADR-002, ADR-017, ADR-015
 - [ADR-029](029-instruct-data.md) Instruction data: whole Instruct pairs, clean held-out sets (2026-12-01, accepted): chosen whole pairs, held-out stories removed from training, judged on the clean part; against: random windows, as in the published micro-qwen3 (control), whole pairs without cleaning; builds on ADR-002, ADR-028
 - [ADR-030](030-instruction-metrics.md) Instruction metrics: every instruction measured on its own (2026-12-01, accepted): chosen bpb + words + ending + a detector per feature, requested against not requested; against: answer bpb only (control), quotes for dialogue only, as in micro-qwen3; builds on ADR-028, ADR-029
-- [ADR-031](031-clean-instruction-stage.md) Instruction stage without QAT first (2026-12-01, accepted (run 1 done; the 2,000-story check of the weak features is running)): chosen instruction stage in full precision first, QAT later on top of it, orders with the fields as in the dataset, to find the ceiling; against: instruction stage with QAT from the start, as micro-qwen3 (control), field dropout (only if a run shows the need); builds on ADR-024, ADR-026, ADR-029, ADR-030
+- [ADR-031](031-clean-instruction-stage.md) Instruction stage without QAT first (2026-12-01, accepted): chosen instruction stage in full precision first, QAT later on top of it, orders with the fields as in the dataset, to find the ceiling; against: instruction stage with QAT from the start, as micro-qwen3 (control), field dropout (only if a run shows the need); builds on ADR-024, ADR-026, ADR-029, ADR-030
+- [ADR-032](032-drop-weak-features.md) Drop the weak features from the orders (2026-12-02, proposed (run 2 going)): chosen foreshadowing and conflict dropped; against: all six features (control, run 1), twist dropped too; builds on ADR-030, ADR-031
 <!-- /tree -->
