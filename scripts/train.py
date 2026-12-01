@@ -12,6 +12,12 @@ Data: whole stories packed into windows of 512 (scripts/prepare_data.py); the lo
 Evaluation: whole held-out stories of the official V2 validation file, each from its <|endoftext|>: bits per byte of
 the story text and the loss by position in the story.
 
+Instruction stage (ADR-031): --base-run takes the model config and weights of a trained base; --data points at the
+pairs of scripts/prepare_instruct.py; --answer-only puts the loss on the answers (targets from [ASSISTANT] to the
+closing <|endoftext|>); --init-service starts the service-token embeddings from the mean of their names' text tokens.
+The evaluation then reads the clean "write" pairs of the Instruct valid file (answer bpb), and --v2-valid adds the
+TinyStories V2 bpb at the end (the language after this stage).
+
 Files: config.json (model), recipe.json (all arguments), status.json, train.jsonl, log.jsonl, eval.json, model.safetensors.
 """
 import argparse, json, math, time
@@ -30,10 +36,23 @@ from micro_qwen4.ce_kernel import cross_entropy_rows
 WIN = 512
 
 
+ASSISTANT = 4098       # service token of the answer turn (scripts/prepare_instruct.py)
+
+
+def answer_mask(x):
+    """1 where the target is an answer token or the closing <|endoftext|>: positions from [ASSISTANT] up to the last
+    answer token of the same pair (a pair starts at its <|endoftext|>)."""
+    ar = np.arange(x.shape[1])[None]
+    last_eot = np.maximum.accumulate(np.where(x == 0, ar, -1), axis=1)
+    last_asst = np.maximum.accumulate(np.where(x == ASSISTANT, ar, -1), axis=1)
+    return (last_asst > last_eot).astype(np.float32)
+
+
 class Windows:
-    def __init__(self, data: Path, batch: int, seed: int):
+    def __init__(self, data: Path, batch: int, seed: int, answer_only: bool = False):
         self.w = np.memmap(data / "train.bin", dtype=np.uint16, mode="r").reshape(-1, WIN + 1)
         self.used = np.fromfile(data / "train.used.bin", dtype=np.uint16)
+        self.answer_only = answer_only
         self.batch, self.rng = batch, np.random.default_rng(seed)
         self.order, self.i = self.rng.permutation(len(self.w)), 0
 
@@ -44,6 +63,8 @@ class Windows:
         w = np.asarray(self.w[idx]).astype(np.int32)
         x, y = w[:, :WIN], w[:, 1:]
         mask = (np.arange(WIN)[None] < (self.used[idx][:, None].astype(np.int64) - 1)).astype(np.float32)
+        if self.answer_only:
+            mask *= answer_mask(x)
         return x, y, positions(x), mask
 
 
@@ -55,8 +76,11 @@ def positions(x):
 
 
 def load_valid(data: Path, n: int):
-    docs = [json.loads(l) for l in open(data / "valid.jsonl")][:n]
-    return sorted(docs, key=lambda d: len(d["ids"]))
+    """Base data: the V2 held-out stories. Instruction data: the clean "write" pairs of the Instruct valid file."""
+    docs = [json.loads(l) for l in open(data / "valid.jsonl")]
+    if docs and "answer_start" in docs[0]:
+        docs = [d for d in docs if d["task"] == "write" and d["clean"]]
+    return sorted(docs[:n], key=lambda d: len(d["ids"]))
 
 
 class Prefetch:
@@ -92,8 +116,9 @@ def evaluate(fn, docs, batch=64):
         x = np.zeros((len(part), L), np.int32); y = np.zeros((len(part), L), np.int32); m = np.zeros((len(part), L), np.float32)
         for k, d in enumerate(part):
             ids = d["ids"]; n = len(ids)
-            x[k, :n] = ids; y[k, : n - 1] = ids[1:]; y[k, n - 1] = 0; m[k, :n] = 1
-            nbytes += d["bytes"]
+            x[k, :n] = ids; y[k, : n - 1] = ids[1:]; y[k, n - 1] = 0
+            m[k, max(d.get("answer_start", 1) - 1, 0): n] = 1          # instruction pairs: the answer only
+            nbytes += d["answer_bytes"] if "answer_bytes" in d else d["bytes"]
         p = positions(x)
         p = np.where(m > 0, p, np.arange(L)[None])               # padding: any positions, it is masked out
         ce = np.array(fn(mx.array(x), mx.array(p), mx.array(y))) * m
@@ -136,6 +161,11 @@ def main():
                          "headline bpb)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--init", type=Path, default=None, help="start from these weights (safetensors of the same config)")
+    ap.add_argument("--base-run", type=Path, default=None, help="take config.json and model.safetensors of this run")
+    ap.add_argument("--answer-only", action="store_true", help="loss on the answers of instruction pairs only")
+    ap.add_argument("--init-service", action="store_true",
+                    help="service-token embeddings start from the mean of their names' text tokens (meta.json of --data)")
+    ap.add_argument("--v2-valid", type=Path, default=None, help="a base data dir: its V2 held-out bpb at the end")
     ap.add_argument("--dtype", choices=["float32", "bfloat16"], default="bfloat16",
                     help="forward/backward precision; master weights and AdamW are always fp32")
     a = ap.parse_args()
@@ -143,6 +173,10 @@ def main():
     a.out.mkdir(parents=True, exist_ok=True)
 
     cfg = Config()
+    if a.base_run:
+        base_cfg = json.loads((a.base_run / "config.json").read_text())
+        cfg = Config(**{k: v for k, v in base_cfg.items() if k in Config.__dataclass_fields__})
+        a.init = a.init or a.base_run / "model.safetensors"
     for kv in a.set:
         k, v = kv.split("=", 1)
         cur = getattr(cfg, k)
@@ -150,6 +184,17 @@ def main():
     model = init_weights(Model(cfg), seed=a.seed)
     if a.init:
         model.load_weights(str(a.init))
+    if a.init_service:                                 # service tokens: the mean embedding of their names' text tokens
+        from tokenizers import Tokenizer
+        tok = Tokenizer.from_file(str(a.data / "tokenizer.json"))
+        names = {"USER": "user", "ASSISTANT": "assistant", "SUMMARIZE": "Summarize", "WORDS": "Words",
+                 "FEATURES": "Features", "PLOT": "Plot", "SENTENCE": "Sentence", "DIALOGUE": "Dialogue",
+                 "BAD_ENDING": "bad ending", "MORAL": "moral", "TWIST": "twist", "FORESHADOWING": "foreshadowing",
+                 "CONFLICT": "conflict"}
+        E = np.array(model.embed_tokens.weight)
+        for name, i in json.loads((a.data / "meta.json").read_text())["service_tokens"].items():
+            E[i] = E[tok.encode(" " + names[name]).ids].mean(0)
+        model.embed_tokens.weight = mx.array(E)
     nparams = count_params(model)
     (a.out / "config.json").write_text(json.dumps({**cfg.to_dict(), "num_params": nparams, "layer_types": cfg.layer_types(),
                                                      "vocab_size": cfg.vocab_size, "num_layers": cfg.num_layers}, indent=1))
@@ -226,7 +271,7 @@ def main():
         for o, r in zip(opt.optimizers, lr_ratio):
             o.learning_rate = v * r
 
-    data = Prefetch(Windows(a.data, a.batch, a.seed))
+    data = Prefetch(Windows(a.data, a.batch, a.seed, a.answer_only))
     eval_fn = make_eval_fn(model)
     vdocs, fdocs = load_valid(a.data, a.eval_docs), load_valid(a.data, a.final_docs)
     meta = json.loads((a.data / "meta.json").read_text())
@@ -259,7 +304,7 @@ def main():
             for shape in a.branch_shapes.split(","):
                 # every branch at this point reads the same batches (its own stream, seeded by the point), so the
                 # shapes differ only in the schedule; the main run's stream is not touched
-                bdata = Windows(a.data, a.batch, 10_000 + step)
+                bdata = Windows(a.data, a.batch, 10_000 + step, a.answer_only)
                 for s in range(dsteps):
                     set_lr(a.lr * decay_factor(s / dsteps, shape))
                     x, y, p, m = bdata.next()
@@ -297,6 +342,9 @@ def main():
             by_loops[L] = ev["bpb"]
             print(f"[eval loops {L}] bpb {ev['bpb']:.4f}", flush=True)
         ev["bpb_by_loops"] = by_loops
+    if a.v2_valid:                                  # the language after the instruction stage
+        ev["v2_bpb"] = evaluate(make_eval_fn(model), load_valid(a.v2_valid, a.final_docs))["bpb"]
+        print(f"[eval V2 valid] bpb {ev['v2_bpb']:.4f}", flush=True)
     log_eval(total, total * tok_per_step, "final", ev)
     (a.out / "eval.json").write_text(json.dumps({"tokens": total * tok_per_step, **ev}))
     model.save_weights(str(a.out / "model.safetensors"))

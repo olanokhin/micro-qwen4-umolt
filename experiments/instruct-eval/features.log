@@ -1,0 +1,7 @@
+train 360,000, held-out 40,000, official valid 9,492 labelled stories
+Dialogue {'share_requested_in_valid': 0.7159, 'auc_valid': 0.9348, 'balanced_accuracy_valid': 0.8855, 'detected_when_requested': 0.8842, 'detected_when_not_requested': 0.1131}
+BadEnding {'share_requested_in_valid': 0.1334, 'auc_valid': 0.9589, 'balanced_accuracy_valid': 0.8919, 'detected_when_requested': 0.9171, 'detected_when_not_requested': 0.1332}
+MoralValue {'share_requested_in_valid': 0.1422, 'auc_valid': 0.9457, 'balanced_accuracy_valid': 0.8833, 'detected_when_requested': 0.8622, 'detected_when_not_requested': 0.0956}
+Twist {'share_requested_in_valid': 0.1519, 'auc_valid': 0.9511, 'balanced_accuracy_valid': 0.8725, 'detected_when_requested': 0.8814, 'detected_when_not_requested': 0.1364}
+Foreshadowing {'share_requested_in_valid': 0.1253, 'auc_valid': 0.7662, 'balanced_accuracy_valid': 0.6976, 'detected_when_requested': 0.6207, 'detected_when_not_requested': 0.2255}
+Conflict {'share_requested_in_valid': 0.1266, 'auc_valid': 0.8034, 'balanced_accuracy_valid': 0.7307, 'detected_when_requested': 0.7596, 'detected_when_not_requested': 0.2982}

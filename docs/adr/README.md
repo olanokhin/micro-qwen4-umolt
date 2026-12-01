@@ -53,7 +53,9 @@ ADR-026 on they are written when the fork appears.
 | [026](026-loops-umolt-3-2.md) | Loops: U-MoLT 3+2, the final base | accepted | 2026-12-01 |
 | [027](027-second-core-compute.md) | Second core: SRAM compute in parallel with the weight stream | proposed (measured when porting to the board) | 2026-12-01 |
 | [028](028-order-service-tokens.md) | Orders made of service tokens | accepted | 2026-12-01 |
-| [029](029-instruct-data.md) | Instruction data: whole Instruct pairs, clean held-out sets | proposed | 2026-12-01 |
+| [029](029-instruct-data.md) | Instruction data: whole Instruct pairs, clean held-out sets | accepted | 2026-12-01 |
+| [030](030-instruction-metrics.md) | Instruction metrics: every instruction measured on its own | proposed | 2026-12-01 |
+| [031](031-clean-instruction-stage.md) | Instruction stage without QAT first | proposed | 2026-12-01 |
 
 <!-- tree -->
 ## Decision tree
@@ -95,6 +97,10 @@ flowchart TD
   class A027 open
   A028["<b>ADR-028</b> Orders made of service tokens<br/>· order in words, as in micro-qwen3 (control)<br/>✓ order made of service tokens"]
   A029["<b>ADR-029</b> Instruction data: whole Instruct pairs, clean held-out sets<br/>· random windows, as in the published micro-qwen3 (control)<br/>· whole pairs without cleaning<br/>✓ whole pairs, held-out stories removed from training, judged on the clean part"]
+  A030["<b>ADR-030</b> Instruction metrics: every instruction measured on its own<br/>· answer bpb only (control)<br/>· quotes for dialogue only, as in micro-qwen3<br/>✓ bpb + words + ending + a detector per feature, requested against not requested"]
+  class A030 open
+  A031["<b>ADR-031</b> Instruction stage without QAT first<br/>· instruction stage with QAT from the start, as micro-qwen3 (control)<br/>✓ instruction stage in full precision first, QAT later on top of it"]
+  class A031 open
   A002 --> A003
   A003 --> A004
   A005 --> A006
@@ -127,6 +133,9 @@ flowchart TD
   A015 --> A028
   A017 --> A028
   A028 --> A029
+  A029 --> A030
+  A026 --> A031
+  A030 --> A031
   classDef old fill:#eee,color:#888,stroke:#bbb
   classDef open stroke-dasharray:4 3,stroke-width:2px
 ```
@@ -162,4 +171,6 @@ flowchart TD
 - [ADR-027](027-second-core-compute.md) Second core: SRAM compute in parallel with the weight stream (2026-12-01, proposed (measured when porting to the board)): chosen parts of the token in SRAM on core 0 in parallel with the weight stream on core 1; against: one core (control); builds on ADR-006, ADR-011, ADR-024
 - [ADR-028](028-order-service-tokens.md) Orders made of service tokens (2026-12-01, accepted): chosen order made of service tokens; against: order in words, as in micro-qwen3 (control); builds on ADR-002, ADR-017, ADR-015
 - [ADR-029](029-instruct-data.md) Instruction data: whole Instruct pairs, clean held-out sets (2026-12-01, accepted): chosen whole pairs, held-out stories removed from training, judged on the clean part; against: random windows, as in the published micro-qwen3 (control), whole pairs without cleaning; builds on ADR-002, ADR-028
+- [ADR-030](030-instruction-metrics.md) Instruction metrics: every instruction measured on its own (2026-12-01, proposed (detectors checked; the zero level of the base is running)): chosen bpb + words + ending + a detector per feature, requested against not requested; against: answer bpb only (control), quotes for dialogue only, as in micro-qwen3; builds on ADR-028, ADR-029
+- [ADR-031](031-clean-instruction-stage.md) Instruction stage without QAT first (2026-12-01, proposed (the order of the fields to decide, then the run)): chosen instruction stage in full precision first, QAT later on top of it; against: instruction stage with QAT from the start, as micro-qwen3 (control); builds on ADR-024, ADR-026, ADR-029, ADR-030
 <!-- /tree -->
