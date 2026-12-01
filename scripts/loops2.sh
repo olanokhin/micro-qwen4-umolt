@@ -30,7 +30,9 @@ run() {   # name tokens out
     return
   fi
   [ -f $3/eval.json ] && return
-  echo "=== $3 $(date +%H:%M)"
+  local FREE=$(df -g . | awk 'NR==2 {print $4}')
+  if [ "$FREE" -lt 1 ]; then echo "STOP: only ${FREE} GB free on the disk"; exit 1; fi
+  echo "=== $3 $(date +%H:%M) (${FREE} GB free)"
   PYTHONPATH=. $PY scripts/train.py --data data-hot/ts2-v4096-w512 --out $3 --tokens $2 --lr 5e-3 --opt muon \
     --muon-lr 2.5e-3 "${SETS[@]}" > $3.log 2>&1
   RC=$?; [ $RC -ne 0 ] && echo "FAILED $3 (exit $RC)"
