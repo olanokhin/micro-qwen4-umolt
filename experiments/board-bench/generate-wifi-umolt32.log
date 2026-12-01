@@ -1,0 +1,35 @@
+=== variant base-h32 20:42:40
+[memory start] internal free 303 KB (largest block 228 KB), PSRAM 8189 KB
+model: 5 x 192, loops 1, layers GGGAG; state 99 KB SRAM, 0 KB PSRAM
+[memory after the model] internal free 156 KB (largest block 80 KB), PSRAM 443 KB
+[memory after Wi-Fi and the server] internal free 105 KB (largest block 31 KB), PSRAM 403 KB
+shared experts in SRAM: 1 layers, 56 KB (budget 100 KB, reserve 40 KB)
+[memory after the shared experts] internal free 104 KB (largest block 31 KB), PSRAM 403 KB
+Wi-Fi: joined -> http://<board-ip>
+[memory Wi-Fi joined] internal free 104 KB (largest block 31 KB), PSRAM 402 KB
+reference: argmax agrees with MLX 47/60
+speed (Wi-Fi idle): 256 tokens after prompt 0 in 6.90 s: 37.1 tok/s; first ids: 12 402 283 259 392 476 403 511 14 511 504 266 325 330 337 623 14 530 328 12 393 507 259 347
+profile (Wi-Fi idle), us per token: matrices 15893 GDN 1772 attention 888 output 5616 other 2461 n-gram 0 loop memory 0
+speed (page streaming, batches of 50 ms): 256 tokens after prompt 0 in 7.24 s: 35.4 tok/s; first ids: 12 402 283 259 392 476 403 511 14 511 504 266 325 330 337 623 14 530 328 12 393 507 259 347
+[web] stream sent in 127 events
+[memory after the web run] internal free 103 KB (largest block 31 KB), PSRAM 394 KB
+=== generate-wifi done
+[client on the Mac] {'done': 'data: {"n":256,"tps":35.37,"events":127}', 'tokens': 247, 'events': 127, 'seconds': 7.614996910095215, 'first_event': 0.26413393020629883}
+=== variant umolt32 20:44:29
+[memory start] internal free 303 KB (largest block 228 KB), PSRAM 8189 KB
+model: 5 x 192, loops 2, layers GAGGC; state 159 KB SRAM, 0 KB PSRAM
+[memory after the model] internal free 95 KB (largest block 31 KB), PSRAM 380 KB
+[memory after Wi-Fi and the server] internal free 44 KB (largest block 28 KB), PSRAM 340 KB
+shared experts in SRAM: 0 layers, 0 KB (budget 100 KB, reserve 40 KB)
+[memory after the shared experts] internal free 44 KB (largest block 28 KB), PSRAM 340 KB
+Wi-Fi: joined -> http://<board-ip>
+[memory Wi-Fi joined] internal free 44 KB (largest block 28 KB), PSRAM 339 KB
+reference: argmax agrees with MLX 32/48
+speed (Wi-Fi idle): 256 tokens after prompt 0 in 7.30 s: 35.1 tok/s; first ids: 12 402 283 259 392 476 403 406 14 340 504 266 325 700 315 263 634 14 530 328 12 393 383 259
+profile (Wi-Fi idle), us per token: matrices 16663 GDN 1390 attention 1758 output 5612 other 2498 n-gram 0 loop memory 250
+speed (page streaming, batches of 50 ms): 256 tokens after prompt 0 in 7.59 s: 33.7 tok/s; first ids: 12 402 283 259 392 476 403 406 14 340 504 266 325 700 315 263 634 14 530 328 12 393 383 259
+[web] stream sent in 129 events
+[memory after the web run] internal free 43 KB (largest block 28 KB), PSRAM 331 KB
+=== generate-wifi done
+[client on the Mac] {'done': 'data: {"n":256,"tps":33.73,"events":129}', 'tokens': 254, 'events': 129, 'seconds': 7.848865985870361, 'first_event': 0.2586219310760498}
+=== all done 20:46:12

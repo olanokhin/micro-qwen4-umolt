@@ -27,3 +27,4 @@ experiments/board-bench/wifi/sdkconfig.dc32-noiram
 managed_components/
 experiments/board-bench/layouts/sdkconfig
 experiments/board-bench/generate/sdkconfig
+experiments/board-bench/generate-wifi/sdkconfig
