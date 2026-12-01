@@ -112,12 +112,18 @@ def test_loop_kv_generation_is_the_recurrence():
     (token t settles at loop t + 1), stories stay isolated, and the n-gram layer and MoE work inside the loops."""
     moe = {"num_experts": 4, "experts_per_token": 2, "expert_size": 32, "shared_expert_size": 32}
     ng = {"ngram_orders": [2, 3], "ngram_rows": [64, 128], "ngram_heads": 2, "ngram_dim": 8}
-    for kw in ({}, {"loop_exit": 2}, {**moe, **ng}):
+    for kw in ({}, {"loop_exit": 2}, {**moe, **ng}, {"loop_readers": [1, 3]}, {"loop_depth": True},
+               {"full_attention_layers": [1], "loop_decoder": 1}, {"loop_readers": [0, 1, 2], "full_attention_layers": [3],
+               "loop_depth": False, "loop_decoder": 1}):
         m = small_model(loops=2, **kw)
         if kw.get("ngram_orders"):
             m.ngram.table.weight = mx.random.normal(m.ngram.table.weight.shape)
         for i in m.readers:                          # memory big enough to matter
-            m.layers[i].mixer.mem_v_proj.weight = mx.random.normal(m.layers[i].mixer.mem_v_proj.weight.shape) * 0.3
+            mxr = m.layers[i].mixer
+            if hasattr(mxr, "mem_v_proj"):
+                mxr.mem_v_proj.weight = mx.random.normal(mxr.mem_v_proj.weight.shape) * 0.3
+            else:
+                mxr.mem_in.weight = mx.random.normal(mxr.mem_in.weight.shape) * 0.3
         rng = np.random.default_rng(1)
         a = [0] + [int(t) for t in rng.integers(1, 300, 9)]
         b = [0] + [int(t) for t in rng.integers(1, 300, 7)]

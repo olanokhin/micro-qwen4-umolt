@@ -2,7 +2,7 @@
 #include <string.h>
 #include "mq4_image.h"
 
-#define VER 3
+#define VER 4
 #define HDR_INTS 37
 
 typedef struct { FILE *f; const uint8_t *img; size_t len, off; int err; } W;
@@ -37,9 +37,11 @@ static int walk(W *w, MQ4Model *m, void *(*alloc)(size_t)) {
         MQ4Layer *L = &m->L[l];
         vec(w, &L->in_norm, d); vec(w, &L->post_norm, d);
         if (c->full[l]) {
-            mat(w, &L->mix_in, c->heads * c->hd * 2 + 2 * c->kv_heads * c->hd, d);
+            int dec = c->full[l] == 2;
+            mat(w, &L->mix_in, c->heads * c->hd * 2 + (dec ? 0 : 2 * c->kv_heads * c->hd), d);
             vec(w, &L->q_norm, c->hd); vec(w, &L->k_norm, c->hd);
             mat(w, &L->mix_out, d, c->heads * c->hd);
+            if (dec) mat(w, &L->mem_kv, 2 * c->kv_heads * c->hd, d);
         } else {
             mat(w, &L->mix_in, C + vd + 2 * c->nv, d);
             vec(w, &L->conv_w, (size_t)C * c->conv_k); vec(w, &L->A_log, c->nv); vec(w, &L->dt_bias, c->nv);
@@ -70,8 +72,13 @@ static int walk(W *w, MQ4Model *m, void *(*alloc)(size_t)) {
         if (c->ng_conv) { vec(w, &m->ng_cnorm, d); vec(w, &m->ng_conv_w, (size_t)d * c->ng_conv); }
     }
     for (int l = 0; l < c->layers && !w->err; l++)     // loop memory readers
-        if (c->reader[l]) { mat(w, &m->L[l].mem_kv, 2 * c->kv_heads * c->hd, d); vec(w, &m->L[l].mem_k_norm, c->hd); }
-    if (c->loops > 1 && c->loop_mode == 0 && c->loop_exit >= 0) vec(w, &m->mem_norm, d);
+        if (c->reader[l] && c->full[l]) { mat(w, &m->L[l].mem_kv, 2 * c->kv_heads * c->hd, d); vec(w, &m->L[l].mem_k_norm, c->hd); }
+        else if (c->reader[l]) {
+            mat(w, &m->L[l].gmem_in, kd + vd + 2 * c->nv, d); vec(w, &m->L[l].gmem_A_log, c->nv); vec(w, &m->L[l].gmem_dt_bias, c->nv);
+        }
+    for (int l = 0; l < c->layers && !w->err; l++)     // MoDA writers
+        if (c->writer[l]) { mat(w, &m->L[l].depth_kv, 2 * c->kv_heads * c->hd, d); vec(w, &m->L[l].depth_k_norm, c->hd); }
+    if (c->loop_mode == 0 && c->loop_exit >= 0) vec(w, &m->mem_norm, d);
     pad(w);
     return w->err;
 }
@@ -86,8 +93,8 @@ int mq4_image_write(const MQ4Model *m, FILE *f) {
                                c->loop_exit};
     memcpy(h, "MQ4W", 4);
     float fl[2] = {c->theta, c->eps};
-    int32_t full[MQ4_MAXL];                           // bit 0: full attention, bit 1: loop memory reader
-    for (int l = 0; l < MQ4_MAXL; l++) full[l] = c->full[l] | c->reader[l] << 1;
+    int32_t full[MQ4_MAXL];                           // bits 0-1: layer kind, bit 2: memory reader, bit 3: MoDA writer
+    for (int l = 0; l < MQ4_MAXL; l++) full[l] = c->full[l] | c->reader[l] << 2 | c->writer[l] << 3;
     fwrite(h, 4, 4 + HDR_INTS, f); fwrite(fl, 4, 2, f); fwrite(full, 4, MQ4_MAXL, f);
     W w = {.f = f, .off = (4 + HDR_INTS + 2 + MQ4_MAXL) * 4};
     int rc = walk(&w, (MQ4Model *)m, NULL);
@@ -115,7 +122,7 @@ int mq4_image_load(MQ4Model *m, const uint8_t *img, size_t len, MQ4Extras *x, vo
     c->loops = g[34]; c->loop_mode = g[35]; c->loop_exit = g[36];
     const float *fl = (const float *)(g + HDR_INTS); c->theta = fl[0]; c->eps = fl[1];
     const int32_t *full = (const int32_t *)(fl + 2);
-    for (int l = 0; l < MQ4_MAXL; l++) { c->full[l] = full[l] & 1; c->reader[l] = full[l] >> 1 & 1; }
+    for (int l = 0; l < MQ4_MAXL; l++) { c->full[l] = full[l] & 3; c->reader[l] = full[l] >> 2 & 1; c->writer[l] = full[l] >> 3 & 1; }
     W w = {.img = img, .len = len, .off = (4 + HDR_INTS + 2 + MQ4_MAXL) * 4};
     int rc = walk(&w, m, alloc);
     if (rc) return rc;

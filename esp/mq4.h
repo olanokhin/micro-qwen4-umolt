@@ -18,7 +18,7 @@ typedef struct {
     int n_exp, top_k, exp_inter;         // MoE in every layer's MLP when n_exp > 0: softmax router, top-k experts
     int shared_inter, norm_topk;         // MoE: shared expert width (0: none, sigmoid-gated), renormalize the picked weights
     float theta, eps;
-    int full[MQ4_MAXL];                  // 1: full attention layer, 0: GDN
+    int full[MQ4_MAXL];                  // 1: full attention layer, 0: GDN, 2: U-MoLT decoder (cross-only attention)
     // n-gram layer (micro_qwen4/model.py NGram) before layer ng_layer when ng_n > 0: for every order and hash head
     // one row of ng_dim numbers; rows per head of each order (powers of two); ng_pad: context before the story start
     // is <|endoftext|>; ng_sqrt: gate sigmoid(sign sqrt|s|); ng_conv: taps of the dilated conv (0: none)
@@ -28,7 +28,10 @@ typedef struct {
     // token's pass, projected from the final normed output or, with loop_exit >= 0, from the output after loop_exit
     // layers through mem_norm) plus their own key/value at the token. loop_mode 1, residual: `loops` passes per
     // token, pass r > 0 starts from the previous pass's normed output, every pass has its own state.
-    int loops, loop_mode, loop_exit, reader[MQ4_MAXL];
+    // GDN readers keep an f32 memory state (own decay and write strength) read with the layer's query; writer[l]
+    // (MoDA): the layer's normed input gives a key/value at the token that the attention readers also see;
+    // decoder layers (full 2) take keys/values from the memory source (loop_exit = the encoder's end).
+    int loops, loop_mode, loop_exit, reader[MQ4_MAXL], writer[MQ4_MAXL];
 } MQ4Config;
 
 // y = W x, W: [out][in]. bits 4 (W4R): q4 [out][in/32][16] nibbles (u = q + 8; low nibbles are inputs 0..15 of a
@@ -57,7 +60,10 @@ typedef struct {
     void *S;                             // GDN: [nv][dk][dv] f32 or int16; Q16: [nv][dv][dk] int16
     float *S_scale; int32_t *S_max;      // int16 state: S = scale * Ŝ per value head; max |Ŝ|
     int8_t *kq, *vT; float *ks, *vs;     // attention: int8 K [pos][kvh][hd], V transposed [kvh][hd][max_pos], scales
-    MQ4Mat mem_kv; const float *mem_k_norm;  // loop memory readers: k and v rows [2·kvh·hd][dim], key norm [hd]
+    MQ4Mat mem_kv; const float *mem_k_norm;  // loop memory readers: k and v rows [2·kvh·hd][dim], key norm [hd];
+                                             // decoder layers: their k and v rows (from the memory source)
+    MQ4Mat gmem_in; const float *gmem_A_log, *gmem_dt_bias; float *Sm;   // GDN reader: k v b a rows, memory state f32
+    MQ4Mat depth_kv; const float *depth_k_norm;   // MoDA writer: k and v rows [2·kvh·hd][dim], key norm [hd]
 } MQ4Layer;
 
 typedef struct {
@@ -77,6 +83,7 @@ typedef struct {
     // loops: memory norm (loop_exit), memory source buffer [dim]; residual loops: layers of passes 1.. (weights
     // shared with L, own state), [(loops-1)·layers]
     const float *mem_norm; float *zmem; MQ4Layer *loopL;
+    float *depth, *xkv; int n_depth;     // MoDA: k and v of every writer at this token [writers][2·kvh·hd]; scratch
     // work buffers
     float *x, *xn, *y, *hb, *qkv, *att, *logits, *scores, *gdn_out, *kv, *delta, *ey;
     int8_t *xq, *qq, *wq, *xq2;

@@ -1,0 +1,86 @@
+=== variant base 03:31:47
+model: vocab 4128, 5 x 192, 24 experts of 192 (2 active) + shared 192; shared experts in SRAM: 1 layers, 56 KB; state 99 KB SRAM, 0 KB PSRAM; free internal 127 KB, PSRAM 428 KB
+n-gram layer: orders 2 (+3), 2 heads, rows of 16, table 6.29 MB mapped from flash
+layers: GGGAG; no loops
+reference: argmax agrees with MLX 36/48
+speed: 256 tokens after prompt 0 in 6.88 s: 37.2 tok/s; first ids: 12 402 283 259 392 476 403 829 14 340 504 266 325 330 337 623 267 714 1034 814 14 530 328 12
+profile, us per token: matrices 15460 GDN 1826 attention 885 output 5607 other 2461 n-gram 368 loop memory 0
+--- prompt 0, greedy
+[191 tokens in 5.1 s: 37.1 tok/s; prompt 5 tokens, context 196]
+--- prompt 1, greedy
+[200 tokens in 5.4 s: 36.9 tok/s; prompt 9 tokens, context 209]
+--- prompt 2, greedy
+[184 tokens in 5.0 s: 37.1 tok/s; prompt 7 tokens, context 191]
+--- prompt 3, greedy
+[152 tokens in 4.1 s: 37.2 tok/s; prompt 6 tokens, context 158]
+--- prompt 0, sampled, temperature 0.8
+[200 tokens in 5.7 s: 35.3 tok/s; prompt 5 tokens, context 205]
+=== variant kv 03:34:36
+model: vocab 4128, 5 x 192, 24 experts of 192 (2 active) + shared 192; shared experts in SRAM: 1 layers, 56 KB; state 99 KB SRAM, 0 KB PSRAM; free internal 126 KB, PSRAM 415 KB
+n-gram layer: orders 2 (+3), 2 heads, rows of 16, table 6.29 MB mapped from flash
+layers: GGGA*G; loops 2, MoLT-KV (one pass per token), * reads memory, memory from the final output
+reference: argmax agrees with MLX 31/48
+speed: 256 tokens after prompt 0 in 6.94 s: 36.9 tok/s; first ids: 12 402 283 259 1805 1805 1805 1805 1805 1805 1805 1805 1805 1805 1805 1805 1805 1805 1805 1805 1805 1805 14 313
+profile, us per token: matrices 15455 GDN 1836 attention 884 output 5606 other 2461 n-gram 370 loop memory 250
+--- prompt 0, greedy
+[200 tokens in 5.4 s: 36.7 tok/s; prompt 5 tokens, context 205]
+--- prompt 1, greedy
+[200 tokens in 5.5 s: 36.6 tok/s; prompt 9 tokens, context 209]
+--- prompt 2, greedy
+[200 tokens in 5.5 s: 36.6 tok/s; prompt 7 tokens, context 207]
+--- prompt 3, greedy
+[200 tokens in 5.5 s: 36.6 tok/s; prompt 6 tokens, context 206]
+--- prompt 0, sampled, temperature 0.8
+[200 tokens in 5.9 s: 34.1 tok/s; prompt 5 tokens, context 205]
+=== variant kv-gdn 03:36:32
+model: vocab 4128, 5 x 192, 24 experts of 192 (2 active) + shared 192; shared experts in SRAM: 1 layers, 56 KB; state 147 KB SRAM, 0 KB PSRAM; free internal 78 KB, PSRAM 363 KB
+n-gram layer: orders 2 (+3), 2 heads, rows of 16, table 6.29 MB mapped from flash
+layers: G*G*G*A*G*; loops 2, MoLT-KV (one pass per token), * reads memory, memory from the final output
+reference: argmax agrees with MLX 9/48
+speed: 256 tokens after prompt 0 in 7.83 s: 32.7 tok/s; first ids: 12 263 612 612 612 612 612 612 612 612 612 612 612 612 612 612 612 612 612 612 612 612 612 612
+profile, us per token: matrices 15473 GDN 2340 attention 894 output 5608 other 2483 n-gram 370 loop memory 3205
+--- prompt 0, greedy
+[200 tokens in 6.2 s: 32.5 tok/s; prompt 5 tokens, context 205]
+--- prompt 1, greedy
+[75 tokens in 2.3 s: 32.8 tok/s; prompt 9 tokens, context 84]
+--- prompt 2, greedy
+[200 tokens in 6.2 s: 32.4 tok/s; prompt 7 tokens, context 207]
+--- prompt 3, greedy
+[200 tokens in 6.2 s: 32.5 tok/s; prompt 6 tokens, context 206]
+--- prompt 0, sampled, temperature 0.8
+[0 tokens in 0.0 s: 0.0 tok/s; prompt 5 tokens, context 5]
+=== variant kv-moda 03:38:24
+model: vocab 4128, 5 x 192, 24 experts of 192 (2 active) + shared 192; shared experts in SRAM: 1 layers, 56 KB; state 99 KB SRAM, 0 KB PSRAM; free internal 125 KB, PSRAM 377 KB
+n-gram layer: orders 2 (+3), 2 heads, rows of 16, table 6.29 MB mapped from flash
+layers: GGGA*G; loops 2, MoLT-KV (one pass per token), * reads memory, memory from the final output
+reference: argmax agrees with MLX 36/48
+speed: 256 tokens after prompt 0 in 7.13 s: 35.9 tok/s; first ids: 12 402 283 259 392 476 403 645 14 340 365 259 347 12 1637 479 330 259 832 287 579 2139 14 340
+profile, us per token: matrices 15454 GDN 1854 attention 963 output 5608 other 2474 n-gram 375 loop memory 910
+--- prompt 0, greedy
+[200 tokens in 5.6 s: 35.7 tok/s; prompt 5 tokens, context 205]
+--- prompt 1, greedy
+[200 tokens in 5.6 s: 35.6 tok/s; prompt 9 tokens, context 209]
+--- prompt 2, greedy
+[200 tokens in 5.6 s: 35.6 tok/s; prompt 7 tokens, context 207]
+--- prompt 3, greedy
+[200 tokens in 5.6 s: 35.7 tok/s; prompt 6 tokens, context 206]
+--- prompt 0, sampled, temperature 0.8
+[200 tokens in 6.0 s: 33.2 tok/s; prompt 5 tokens, context 205]
+=== variant umolt 03:40:22
+model: vocab 4128, 5 x 192, 24 experts of 192 (2 active) + shared 192; shared experts in SRAM: 1 layers, 56 KB; state 127 KB SRAM, 32 KB PSRAM; free internal 98 KB, PSRAM 333 KB
+n-gram layer: orders 2 (+3), 2 heads, rows of 16, table 6.29 MB mapped from flash
+layers: GGGA*A; loops 2, MoLT-KV (one pass per token), * reads memory, memory from a middle layer
+reference: argmax agrees with MLX 42/48
+speed: 256 tokens after prompt 0 in 7.30 s: 35.1 tok/s; first ids: 12 402 283 259 392 476 403 829 267 259 392 476 14 285 328 283 1328 371 1381 83 14 3088 729 676
+profile, us per token: matrices 16226 GDN 1395 attention 1884 output 5605 other 2464 n-gram 376 loop memory 247
+--- prompt 0, greedy
+[200 tokens in 5.7 s: 35.2 tok/s; prompt 5 tokens, context 205]
+--- prompt 1, greedy
+[200 tokens in 5.7 s: 35.1 tok/s; prompt 9 tokens, context 209]
+--- prompt 2, greedy
+[200 tokens in 5.7 s: 35.1 tok/s; prompt 7 tokens, context 207]
+--- prompt 3, greedy
+[126 tokens in 3.5 s: 35.7 tok/s; prompt 6 tokens, context 132]
+--- prompt 0, sampled, temperature 0.8
+[200 tokens in 6.0 s: 33.5 tok/s; prompt 5 tokens, context 205]
+=== all done 03:42:18

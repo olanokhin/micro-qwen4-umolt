@@ -50,14 +50,20 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
     if (ver >= 4) {
         const int32_t *lp = take(3 * 4), *rd = take(c->layers * 4);
         c->loops = lp[0]; c->loop_mode = lp[1]; c->loop_exit = lp[2];
-        for (int l = 0; l < c->layers; l++) c->reader[l] = rd[l];
+        for (int l = 0; l < c->layers; l++) { c->reader[l] = rd[l] & 1; c->writer[l] = ver >= 5 && rd[l] >> 1 & 1; }
     }
     int d = c->dim, kd = c->nk * c->dk, vd = c->nv * c->dv, C = 2 * kd + vd;
     m->emb = mat(c->vocab, d); m->final_norm = vec(d);
     for (int l = 0; l < c->layers; l++) {
         MQ4Layer *L = &m->L[l];
         L->in_norm = vec(d); L->post_norm = vec(d);
-        if (c->full[l]) {
+        if (c->full[l] == 2) {                         // decoder: q rows, norms, out, then its k+v rows
+            L->mix_in = mat(c->heads * c->hd * 2, d);
+            L->q_norm = vec(c->hd); L->k_norm = vec(c->hd);
+            L->mix_out = mat(d, c->heads * c->hd);
+            L->mem_kv = mat(2 * c->kv_heads * c->hd, d);
+            if (w4r) L->mem_kv = mq4_quant_w4r(&L->mem_kv);
+        } else if (c->full[l]) {
             L->mix_in = mat(c->heads * c->hd * 2 + 2 * c->kv_heads * c->hd, d);
             L->q_norm = vec(c->hd); L->k_norm = vec(c->hd);
             L->mix_out = mat(d, c->heads * c->hd);
@@ -106,10 +112,21 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
     for (int l = 0; l < c->layers; l++)
         if (c->reader[l]) {
             MQ4Layer *L = &m->L[l];
-            L->mem_kv = mat(2 * c->kv_heads * c->hd, d); L->mem_k_norm = vec(c->hd);
-            if (w4r) L->mem_kv = mq4_quant_w4r(&L->mem_kv);
+            if (c->full[l]) {
+                L->mem_kv = mat(2 * c->kv_heads * c->hd, d); L->mem_k_norm = vec(c->hd);
+                if (w4r) L->mem_kv = mq4_quant_w4r(&L->mem_kv);
+            } else {
+                L->gmem_in = mat(kd + vd + 2 * c->nv, d); L->gmem_A_log = vec(c->nv); L->gmem_dt_bias = vec(c->nv);
+                if (w4r) L->gmem_in = mq4_quant_w4r(&L->gmem_in);
+            }
         }
-    if (c->loops > 1 && c->loop_mode == 0 && c->loop_exit >= 0) m->mem_norm = vec(d);
+    for (int l = 0; l < c->layers; l++)
+        if (c->writer[l]) {
+            MQ4Layer *L = &m->L[l];
+            L->depth_kv = mat(2 * c->kv_heads * c->hd, d); L->depth_k_norm = vec(c->hd);
+            if (w4r) L->depth_kv = mq4_quant_w4r(&L->depth_kv);
+        }
+    if (c->loop_mode == 0 && c->loop_exit >= 0) m->mem_norm = vec(d);
     if (w4r) m->emb = mq4_quant_w4r(&m->emb);
     *n = *(const int32_t *)take(4); *toks = take((size_t)*n * 4); *ref = vec((size_t)*n * c->vocab);
     return 0;
@@ -131,6 +148,7 @@ static int check(const char *path, int w4r) {
                 if (fabs(e) > mxd) mxd = fabs(e);
             }
             double rel = sqrt(num / (den + 1e-30));
+            if (getenv("MQ4_VERBOSE") && fmt == 0) printf("  token %d: relative error %.2e\n", p, rel);
             sum_rel += rel; if (mxd > worst) worst = mxd;
             agree += argmax(lg, m.c.vocab) == argmax(r, m.c.vocab);
         }

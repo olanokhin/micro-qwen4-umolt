@@ -240,9 +240,17 @@ int mq4_init(MQ4Model *m, int state_fmt) {
         !m->delta || !m->scores || !m->xq || !m->qq || !m->wq || !m->k16 || !m->q16 || !m->ey || !m->xq2) return -1;
     g_fast = g_slow = 0;
     for (int l = 0; l < c->layers; l++) { int rc = layer_state(m, &m->L[l], l); if (rc) return rc; }
-    if (c->loops > 1) {
-        m->zmem = work_alloc(c->dim * 4);
-        if (!m->zmem) return -5;
+    int nw = 0, GD = c->kv_heads * c->hd, dec = 0;
+    for (int l = 0; l < c->layers; l++) { nw += c->writer[l]; dec |= c->full[l] == 2; }
+    if (nw) { m->depth = work_alloc((size_t)nw * 2 * GD * 4); if (!m->depth) return -5; }
+    if (c->loops > 1 || dec) {
+        m->zmem = work_alloc(c->dim * 4); m->xkv = work_alloc(2 * GD * 4);
+        if (!m->zmem || !m->xkv) return -5;
+        for (int l = 0; l < c->layers; l++)
+            if (c->reader[l] && !c->full[l]) {
+                m->L[l].Sm = state_alloc((size_t)c->nv * c->dk * c->dv * 4);
+                if (!m->L[l].Sm) return -5;
+            }
         if (c->loop_mode == 1) {                       // residual loops: the same weights, a state per pass
             m->loopL = calloc((size_t)(c->loops - 1) * c->layers, sizeof(MQ4Layer));
             if (!m->loopL) return -5;
@@ -283,6 +291,7 @@ void mq4_reset(MQ4Model *m) {
             memset(L->S, 0, (size_t)c->nv * c->dk * c->dv * (m->state_fmt == MQ4_STATE_F32 ? 4 : 2));
             memset(L->conv_hist, 0, (size_t)(c->conv_k - 1) * C * 4);
             for (int h = 0; h < c->nv; h++) { L->S_scale[h] = 1.0f; L->S_max[h] = 0; }
+            if (L->Sm) memset(L->Sm, 0, (size_t)c->nv * c->dk * c->dv * 4);
         }
     }
 }
@@ -480,6 +489,12 @@ static void gdn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t) {
                       m->kv, m->delta, c->dk, c->dv);
         else
             delta_f32((float *)L->S + off, qh, kh, v + hv * c->dv, a, beta, o, m->kv, m->delta, c->dk, c->dv);
+        if (L->Sm) {                                     // loop memory state (j < pos), read with the same query
+            float *Sm = L->Sm + off;
+            if (pos == 0) memset(Sm, 0, (size_t)c->dk * c->dv * 4);
+            for (int i = 0; i < c->dk; i++) { const float *r = Sm + (size_t)i * c->dv; float qi = qh[i];
+                for (int j = 0; j < c->dv; j++) o[j] += r[j] * qi; }
+        }
         rmsnorm(o, o, L->gnorm, c->dv, c->eps);
         for (int j = 0; j < c->dv; j++) o[j] *= sigm(z[hv * c->dv + j]);
     }
@@ -498,24 +513,36 @@ static void rope(float *x, int rot, const float *cs, const float *sn) {
     }
 }
 
+// nd depth slots (MoDA): float keys dk0 + w·dstride and values dv0 + w·dstride share the softmax with the cache
 static void attend_q8(float *out, const float *qh, const int8_t *kq, const float *ks, const int8_t *vT,
                       const float *vs, int8_t *qq, int8_t *wq, float *scores, int pos, int hd, int kstride,
-                      int sstride, int max_pos, float scale) {
+                      int sstride, int max_pos, float scale, const float *dk0, const float *dv0, int nd, int dstride) {
     float sq = quant_s8(qq, qh, hd);
-    float mx = -1e30f;
+    float mx = -1e30f, sd[MQ4_MAXL];
     for (int t = 0; t <= pos; t++) {
         float s = (float)dot_s8(qq, kq + (size_t)t * kstride, hd) * sq * ks[(size_t)t * sstride] * scale;
         scores[t] = s;
         if (s > mx) mx = s;
     }
+    for (int w = 0; w < nd; w++) {
+        const float *kw = dk0 + (size_t)w * dstride; float s = 0;
+        for (int i = 0; i < hd; i++) s += qh[i] * kw[i];
+        sd[w] = s * scale;
+        if (sd[w] > mx) mx = sd[w];
+    }
     float sum = 0;
     for (int t = 0; t <= pos; t++) { scores[t] = fexp(scores[t] - mx); sum += scores[t]; }
+    for (int w = 0; w < nd; w++) { sd[w] = fexp(sd[w] - mx); sum += sd[w]; }
     float inv = 1.0f / sum;
     for (int t = 0; t <= pos; t++) scores[t] *= inv * vs[(size_t)t * sstride];
     int Lp = (pos + 16) & ~15;
     float sw = quant_s8(wq, scores, pos + 1);
     memset(wq + pos + 1, 0, Lp - pos - 1);
     for (int i = 0; i < hd; i++) out[i] = (float)dot_s8(wq, vT + (size_t)i * max_pos, Lp) * sw;
+    for (int w = 0; w < nd; w++) {
+        const float *vw = dv0 + (size_t)w * dstride; float p = sd[w] * inv;
+        for (int i = 0; i < hd; i++) out[i] += p * vw[i];
+    }
 }
 
 // k (normed with knorm, rotated) and v of G kv heads into the cache slot pos (int8, a scale per row)
@@ -543,14 +570,34 @@ static void mem_append(MQ4Model *m, MQ4Layer *L, int pos, const float *src, cons
     kv_store(m, L, pos, m->hb, m->hb + GD, L->mem_k_norm, cs, sn);
 }
 
-static void attn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t, const float *cs, const float *sn) {
+// cross: a U-MoLT decoder layer, k and v from the memory source m->zmem; depth: read the MoDA slots
+// GDN reader: this token's memory (from src) enters the memory state after its pass
+static void gdn_mem_append(MQ4Model *m, MQ4Layer *L, const float *src) {
+    MQ4Config *c = &m->c;
+    int kd = c->nk * c->dk, vd = c->nv * c->dv, rep = c->nv / c->nk;
+    float *h = m->hb;                                    // rows: k [kd], v [vd], b [nv], a [nv]
+    matmul(m, h, &L->gmem_in, src);
+    float *k = h, *v = h + kd, *b = h + kd + vd, *ga = b + c->nv;
+    for (int hk = 0; hk < c->nk; hk++) l2norm(k + hk * c->dk, c->dk);
+    for (int hv = 0; hv < c->nv; hv++) {
+        float beta = sigm(b[hv]);
+        float a = expf(-expf(L->gmem_A_log[hv]) * softplus(ga[hv] + L->gmem_dt_bias[hv]));
+        const float *kh = k + (hv / rep) * c->dk;
+        delta_f32(L->Sm + (size_t)hv * c->dk * c->dv, kh, kh, v + hv * c->dv, a, beta, m->ey, m->kv, m->delta, c->dk, c->dv);
+    }
+}
+
+static void attn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t, const float *cs, const float *sn, int cross,
+                      int depth) {
     MQ4Config *c = &m->c;
     int H = c->heads, hd = c->hd, G = c->kv_heads;
     float *h = m->hb;                                    // rows: per head [q hd, gate hd], then k [G*hd], v [G*hd]
     matmul(m, h, &L->mix_in, m->xn);
-    PROF_ADD(MQ4P_MAT, *t);
     float *kk = h + H * 2 * hd, *vv = kk + G * hd;
+    if (cross) { matmul(m, m->xkv, &L->mem_kv, m->zmem); kk = m->xkv; vv = kk + G * hd; }
+    PROF_ADD(MQ4P_MAT, *t);
     kv_store(m, L, pos, kk, vv, L->k_norm, cs, sn);
+    int nd = depth ? m->n_depth : 0, GD = G * hd;
     float scale = 1.0f / sqrtf((float)hd);
     for (int hh = 0; hh < H; hh++) {
         float *qh = h + hh * 2 * hd, *gate = qh + hd;
@@ -559,7 +606,8 @@ static void attn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t, const floa
         int g = hh / (H / G);
         float *o = m->att + hh * hd;
         attend_q8(o, qh, L->kq + (size_t)g * hd, L->ks + g, L->vT + (size_t)g * hd * c->max_pos, L->vs + g, m->qq,
-                  m->wq, m->scores, pos, hd, G * hd, G, c->max_pos, scale);
+                  m->wq, m->scores, pos, hd, G * hd, G, c->max_pos, scale,
+                  m->depth + g * hd, m->depth + GD + g * hd, nd, 2 * GD);
         for (int i = 0; i < hd; i++) o[i] *= sigm(gate[i]);
     }
     PROF_ADD(MQ4P_ATTN, *t);
@@ -707,6 +755,7 @@ float *mq4_step(MQ4Model *m, int token, int pos) {
         cs[i] = cosf(ang); sn[i] = sinf(ang);
     }
     if (c->ng_n) ngram_push(m, token, pos);
+    m->n_depth = 0;
     PROF_ADD(MQ4P_OTHER, t);
     int passes = c->loops > 1 && c->loop_mode == 1 ? c->loops : 1;
     for (int r = 0; r < passes; r++) {
@@ -716,7 +765,18 @@ float *mq4_step(MQ4Model *m, int token, int pos) {
         if (c->ng_n && l == c->ng_layer) { ngram_step(m, token, pos); PROF_ADD(MQ4P_NGRAM, t); }
         rmsnorm(m->xn, m->x, L->in_norm, d, c->eps);
         PROF_ADD(MQ4P_OTHER, t);
-        if (c->full[l]) attn_step(m, L, pos, &t, cs, sn);
+        int depth = m->n_depth && c->full[l] == 1 && c->reader[l];
+        if (c->writer[l]) {                              // MoDA: this layer's key/value at the token
+            int GD = c->kv_heads * c->hd;
+            float *dkv = m->depth + (size_t)m->n_depth++ * 2 * GD;
+            matmul(m, dkv, &L->depth_kv, m->xn);
+            for (int g = 0; g < c->kv_heads; g++) {
+                rmsnorm(dkv + g * c->hd, dkv + g * c->hd, L->depth_k_norm, c->hd, c->eps);
+                rope(dkv + g * c->hd, c->rot, cs, sn);
+            }
+            PROF_ADD(MQ4P_LOOP, t);
+        }
+        if (c->full[l]) attn_step(m, L, pos, &t, cs, sn, c->full[l] == 2, depth);
         else gdn_step(m, L, pos, &t);
         for (int i = 0; i < d; i++) m->x[i] += m->y[i];
         rmsnorm(m->xn, m->x, L->post_norm, d, c->eps);
@@ -731,14 +791,17 @@ float *mq4_step(MQ4Model *m, int token, int pos) {
             PROF_ADD(MQ4P_MAT, t);
         }
         for (int i = 0; i < d; i++) m->x[i] += m->y[i];
-        if (c->loops > 1 && c->loop_mode == 0 && l + 1 == c->loop_exit) rmsnorm(m->zmem, m->x, m->mem_norm, d, c->eps);
+        if (m->zmem && c->loop_mode == 0 && l + 1 == c->loop_exit) rmsnorm(m->zmem, m->x, m->mem_norm, d, c->eps);
     }
     rmsnorm(m->xn, m->x, m->final_norm, d, c->eps);
     PROF_ADD(MQ4P_OTHER, t);
     }
     if (c->loops > 1 && c->loop_mode == 0) {           // this token's memory for the tokens after it
-        for (int l = 0; l < c->layers; l++)
-            if (c->reader[l]) mem_append(m, &m->L[l], pos, c->loop_exit >= 0 ? m->zmem : m->xn, cs, sn);
+        for (int l = 0; l < c->layers; l++) {
+            const float *src = c->loop_exit >= 0 ? m->zmem : m->xn;
+            if (c->reader[l] && c->full[l]) mem_append(m, &m->L[l], pos, src, cs, sn);
+            else if (c->reader[l]) gdn_mem_append(m, &m->L[l], src);
+        }
         PROF_ADD(MQ4P_LOOP, t);
     }
     matmul(m, m->logits, &m->emb, m->xn);
