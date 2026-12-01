@@ -95,4 +95,4 @@ detection rate with the request is well above the rate without it; the dataset's
 ## Data and commits
 
 - Scripts: `experiments/instruct-eval/features.py` (features.npz, features.json, features.log), `scripts/instruct_eval.py`
-- Commits: 608f442 (metrics)
+- Commits: 608f442 (metrics), f55e08a (results)
