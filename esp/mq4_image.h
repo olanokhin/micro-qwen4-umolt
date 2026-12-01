@@ -2,12 +2,13 @@
 // print text, in one flat file that the firmware copies from the "model" flash partition into PSRAM and uses in place.
 //
 // Layout (little endian, every tensor at a 16-byte aligned offset from the start):
-//   "MQ4W", int32 version 2, int32 total bytes, int32 offset of the extras,
+//   "MQ4W", int32 version 3, int32 total bytes, int32 offset of the extras,
 //   int32 config [vocab dim layers inter nk nv dk dv conv_k heads kv_heads hd rot max_pos n_exp top_k exp_inter
-//   shared_inter norm_topk ng_n ng_order[4] ng_rows[4] ng_heads ng_dim ng_layer ng_pad ng_sqrt ng_conv],
-//   f32 [theta eps], int32 full[32],
+//   shared_inter norm_topk ng_n ng_order[4] ng_rows[4] ng_heads ng_dim ng_layer ng_pad ng_sqrt ng_conv loops loop_mode loop_exit],
+//   f32 [theta eps], int32 full[32] (bit 0 full attention, bit 1 loop memory reader),
 //   then the tensors in the order of esp/host_check.c load(): matrices as q4 nibbles then f32 row scales, the router as
-//   int8 rows then f32 row scales, vectors f32; then the n-gram layer (scales [tables][dim], key, value, norms, conv);
+//   int8 rows then f32 row scales, vectors f32; then the n-gram layer (scales [tables][dim], key, value, norms, conv); the loop memory (per reader k+v rows and key
+//   norm, then mem_norm when loop_exit >= 0);
 //   the n-gram table (int8 rows) is not in the image: host_check pack writes it to <out>.ngram, the board reads it
 //   from its own flash partition and the firmware sets ng_tab_q or mq4_ng_read;
 //   extras (written by scripts/pack_mq4w.py): int32 n, int32 off[n+1], bytes (the text of every token id),

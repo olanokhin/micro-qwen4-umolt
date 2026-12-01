@@ -3,10 +3,13 @@ Model.step for a few tokens of a validation story, so esp/host_check.c can compa
 
     PYTHONPATH=. python scripts/export_mq4.py runs/thr-5x192-200M build/mq4/5x192.f32 --tokens 48
 
-File: b"MQ4F", int32 version=3, int32 config [vocab dim layers inter nk nv dk dv conv_k heads kv_heads hd rot max_pos],
+File: b"MQ4F", int32 version=4, int32 config [vocab dim layers inter nk nv dk dv conv_k heads kv_heads hd rot max_pos],
 f32 [theta eps], int32 full[layers], int32 MoE [n_exp top_k exp_inter shared_inter norm_topk] (zeros: dense MLP),
 int32 n-gram [n orders[4] rows[4] heads dim layer pad sqrt conv] (n 0: no layer), then f32 tensors in the order
 of write_model (n-gram: table [rows][dim], key, value, hnorm, knorm, then cnorm and conv [dim][K] with the conv),
+version 4: after the n-gram ints int32 loops [loops mode exit] (mode 0 kv, 1 residual; exit -1: the final output)
+and int32 reader[layers]; tensors after the n-gram layer: per reader layer memory k+v rows [2·kv·hd][dim] and the
+memory key norm [hd], then the memory norm [dim] when exit >= 0,
 then int32 n, int32 tokens[n], f32 logits[n][vocab].
 MoE layers: router [n_exp][dim], then per expert gate+up [2·exp_inter][dim] and down [dim][exp_inter], then the shared
 expert's gate+up, down and its gate [dim]. Norm weights are written as the effective ones (1 + w for the zero-centered RMSNorms).
@@ -57,6 +60,11 @@ def write_model(f, m: Model, c: Config):
         put(ng.table.weight); put(ng.key.weight); put(ng.value.weight); put(1 + ng.hnorm.weight); put(1 + ng.knorm.weight)
         if c.ngram_conv:
             put(1 + ng.cnorm.weight); put(ng.conv_weight)
+    for i in m.readers:
+        a = m.layers[i].mixer
+        put(mx.concatenate([a.mem_k_proj.weight, a.mem_v_proj.weight], axis=0)); put(1 + a.mem_k_norm.weight)
+    if m.readers and c.loop_exit is not None:
+        put(1 + m.mem_norm.weight)
 
 
 def ngram_header(c: Config):
@@ -84,14 +92,17 @@ def main():
     toks = doc["ids"][: a.tokens]
     caches = [dict() for _ in m.layers]
     ref = []
-    for p, t in enumerate(toks):
+    if c.loops > 1 and c.loop_mode == "residual":     # no one-pass generation: the parallel forward of the prompt
+        pos = list(range(len(toks)))
+        ref = list(np.array(m(mx.array([toks]), mx.array([pos]))[0], dtype=np.float32))
+    for p, t in enumerate(toks if not ref else []):
         lg = m.step(int(t), p, caches)
         mx.eval(lg)
         ref.append(np.array(lg, dtype=np.float32))
     types = c.layer_types()
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     with open(a.out, "wb") as f:
-        f.write(b"MQ4F"); f.write(struct.pack("<i", 3))
+        f.write(b"MQ4F"); f.write(struct.pack("<i", 4))
         f.write(struct.pack("<14i", c.vocab_size, c.hidden_size, c.num_layers, c.intermediate_size, c.gdn_key_heads,
                             c.gdn_value_heads, c.gdn_key_dim, c.gdn_value_dim, c.conv_kernel, c.attn_heads,
                             c.attn_kv_heads, c.head_dim, c.rotary_dim, 512))
@@ -101,6 +112,8 @@ def main():
                             c.expert_size if c.num_experts else 0, c.shared_expert_size if c.num_experts else 0,
                             int(c.norm_topk_prob)))
         f.write(ngram_header(c))
+        f.write(struct.pack("<3i", c.loops, int(c.loop_mode == "residual"), -1 if c.loop_exit is None else c.loop_exit))
+        f.write(struct.pack(f"<{c.num_layers}i", *[i in m.readers for i in range(c.num_layers)]))
         write_model(f, m, c)
         f.write(struct.pack("<i", len(toks))); f.write(np.asarray(toks, np.int32).tobytes())
         f.write(np.stack(ref).astype(np.float32).tobytes())

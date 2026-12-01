@@ -193,6 +193,25 @@ static void *work_alloc(size_t n) {          // work buffers: fast memory first,
     return p ? p : mq4_alloc_slow(n);
 }
 
+static int layer_state(MQ4Model *m, MQ4Layer *L, int l) {
+    MQ4Config *c = &m->c;
+    int C = 2 * c->nk * c->dk + c->nv * c->dv;
+    if (c->full[l]) {
+        size_t per = (size_t)c->max_pos * c->kv_heads * c->hd;
+        L->kq = state_alloc(per); L->vT = state_alloc(per);
+        L->ks = state_alloc((size_t)c->max_pos * c->kv_heads * 4);
+        L->vs = state_alloc((size_t)c->max_pos * c->kv_heads * 4);
+        if (!L->kq || !L->vT || !L->ks || !L->vs) return -2;
+    } else {
+        size_t n = (size_t)c->nv * c->dk * c->dv * (m->state_fmt == MQ4_STATE_F32 ? 4 : 2);
+        L->S = state_alloc(n);
+        L->conv_hist = state_alloc((size_t)(c->conv_k - 1) * C * 4);
+        L->S_scale = state_alloc(c->nv * 4); L->S_max = state_alloc(c->nv * 4);
+        if (!L->S || !L->conv_hist || !L->S_scale || !L->S_max) return -3;
+    }
+    return 0;
+}
+
 int mq4_init(MQ4Model *m, int state_fmt) {
     MQ4Config *c = &m->c;
     m->state_fmt = state_fmt;
@@ -220,20 +239,19 @@ int mq4_init(MQ4Model *m, int state_fmt) {
     if (!m->x || !m->xn || !m->y || !m->hb || !m->logits || !m->qkv || !m->att || !m->gdn_out || !m->kv ||
         !m->delta || !m->scores || !m->xq || !m->qq || !m->wq || !m->k16 || !m->q16 || !m->ey || !m->xq2) return -1;
     g_fast = g_slow = 0;
-    for (int l = 0; l < c->layers; l++) {
-        MQ4Layer *L = &m->L[l];
-        if (c->full[l]) {
-            size_t per = (size_t)c->max_pos * c->kv_heads * c->hd;
-            L->kq = state_alloc(per); L->vT = state_alloc(per);
-            L->ks = state_alloc((size_t)c->max_pos * c->kv_heads * 4);
-            L->vs = state_alloc((size_t)c->max_pos * c->kv_heads * 4);
-            if (!L->kq || !L->vT || !L->ks || !L->vs) return -2;
-        } else {
-            size_t n = (size_t)c->nv * c->dk * c->dv * (state_fmt == MQ4_STATE_F32 ? 4 : 2);
-            L->S = state_alloc(n);
-            L->conv_hist = state_alloc((size_t)(c->conv_k - 1) * C * 4);
-            L->S_scale = state_alloc(c->nv * 4); L->S_max = state_alloc(c->nv * 4);
-            if (!L->S || !L->conv_hist || !L->S_scale || !L->S_max) return -3;
+    for (int l = 0; l < c->layers; l++) { int rc = layer_state(m, &m->L[l], l); if (rc) return rc; }
+    if (c->loops > 1) {
+        m->zmem = work_alloc(c->dim * 4);
+        if (!m->zmem) return -5;
+        if (c->loop_mode == 1) {                       // residual loops: the same weights, a state per pass
+            m->loopL = calloc((size_t)(c->loops - 1) * c->layers, sizeof(MQ4Layer));
+            if (!m->loopL) return -5;
+            for (int r = 1; r < c->loops; r++)
+                for (int l = 0; l < c->layers; l++) {
+                    MQ4Layer *L = &m->loopL[(r - 1) * c->layers + l];
+                    *L = m->L[l];
+                    int rc = layer_state(m, L, l); if (rc) return rc;
+                }
         }
     }
     if (c->ng_n) {
@@ -255,8 +273,10 @@ int mq4_init(MQ4Model *m, int state_fmt) {
 void mq4_reset(MQ4Model *m) {
     MQ4Config *c = &m->c;
     int C = 2 * c->nk * c->dk + c->nv * c->dv;
-    for (int l = 0; l < c->layers; l++) {
-        MQ4Layer *L = &m->L[l];
+    int passes = c->loops > 1 && c->loop_mode == 1 ? c->loops : 1;
+    for (int k = 0; k < passes * c->layers; k++) {
+        int l = k % c->layers;
+        MQ4Layer *L = k < c->layers ? &m->L[l] : &m->loopL[k - c->layers];
         if (c->full[l]) {
             memset(L->vT, 0, (size_t)c->max_pos * c->kv_heads * c->hd);   // the attention tail reads zeros past pos
         } else {
@@ -498,6 +518,31 @@ static void attend_q8(float *out, const float *qh, const int8_t *kq, const float
     for (int i = 0; i < hd; i++) out[i] = (float)dot_s8(wq, vT + (size_t)i * max_pos, Lp) * sw;
 }
 
+// k (normed with knorm, rotated) and v of G kv heads into the cache slot pos (int8, a scale per row)
+static void kv_store(MQ4Model *m, MQ4Layer *L, int pos, float *kk, const float *vv, const float *knorm,
+                     const float *cs, const float *sn) {
+    MQ4Config *c = &m->c;
+    int hd = c->hd, G = c->kv_heads;
+    for (int g = 0; g < G; g++) {
+        float *kg = kk + g * hd;
+        rmsnorm(kg, kg, knorm, hd, c->eps);
+        rope(kg, c->rot, cs, sn);
+        L->ks[(size_t)pos * G + g] = quant_s8(L->kq + ((size_t)pos * G + g) * hd, kg, hd);
+        L->vs[(size_t)pos * G + g] = quant_s8(m->qq, vv + g * hd, hd);
+        int8_t *vTg = L->vT + (size_t)g * hd * c->max_pos;
+        for (int i = 0; i < hd; i++) vTg[(size_t)i * c->max_pos + pos] = m->qq[i];
+    }
+}
+
+// Loops, MoLT-KV: after the token's pass its memory key/value (from src) replaces its own in the cache slot pos.
+// During the pass the slot held the own key/value, so the reader saw memory at j < pos and itself at pos in one
+// softmax: attn_step needs no change.
+static void mem_append(MQ4Model *m, MQ4Layer *L, int pos, const float *src, const float *cs, const float *sn) {
+    int GD = m->c.kv_heads * m->c.hd;
+    matmul(m, m->hb, &L->mem_kv, src);
+    kv_store(m, L, pos, m->hb, m->hb + GD, L->mem_k_norm, cs, sn);
+}
+
 static void attn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t, const float *cs, const float *sn) {
     MQ4Config *c = &m->c;
     int H = c->heads, hd = c->hd, G = c->kv_heads;
@@ -505,15 +550,7 @@ static void attn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t, const floa
     matmul(m, h, &L->mix_in, m->xn);
     PROF_ADD(MQ4P_MAT, *t);
     float *kk = h + H * 2 * hd, *vv = kk + G * hd;
-    for (int g = 0; g < G; g++) {
-        float *kg = kk + g * hd;
-        rmsnorm(kg, kg, L->k_norm, hd, c->eps);
-        rope(kg, c->rot, cs, sn);
-        L->ks[(size_t)pos * G + g] = quant_s8(L->kq + ((size_t)pos * G + g) * hd, kg, hd);
-        L->vs[(size_t)pos * G + g] = quant_s8(m->qq, vv + g * hd, hd);
-        int8_t *vTg = L->vT + (size_t)g * hd * c->max_pos;
-        for (int i = 0; i < hd; i++) vTg[(size_t)i * c->max_pos + pos] = m->qq[i];
-    }
+    kv_store(m, L, pos, kk, vv, L->k_norm, cs, sn);
     float scale = 1.0f / sqrtf((float)hd);
     for (int hh = 0; hh < H; hh++) {
         float *qh = h + hh * 2 * hd, *gate = qh + hd;
@@ -596,12 +633,15 @@ static void moe_mlp(MQ4Model *m, MQ4Layer *L, uint64_t *t) {
 static const uint32_t NG_MIX[4] = {0x9E3779B1u, 0x85EBCA77u, 0xC2B2AE3Du, 0x27D4EB2Fu};
 static const uint32_t NG_HEAD[4] = {0x165667B1u, 0xD3A2646Du, 0xFD7046C5u, 0xB55A4F09u};
 
-static void ngram_step(MQ4Model *m, int token, int pos) {
-    MQ4Config *c = &m->c;
-    int d = c->dim, D = c->ng_dim, tab = 0, dil = 0;
+static void ngram_push(MQ4Model *m, int token, int pos) {
     if (pos == 0) memset(m->ng_hist, 0, sizeof m->ng_hist);
     memmove(m->ng_hist + 1, m->ng_hist, 7 * sizeof m->ng_hist[0]);
     m->ng_hist[0] = token;                             // ng_hist[j]: the token j back (0 before the story start)
+}
+
+static void ngram_step(MQ4Model *m, int token, int pos) {
+    MQ4Config *c = &m->c;
+    int d = c->dim, D = c->ng_dim, tab = 0, dil = 0;
     size_t off = 0;
     for (int o = 0; o < c->ng_n; o++) {
         int n = c->ng_order[o], R = c->ng_rows[o], bits = 0;
@@ -666,9 +706,13 @@ float *mq4_step(MQ4Model *m, int token, int pos) {
         float ang = (float)pos * powf(c->theta, -(float)i / (c->rot / 2));
         cs[i] = cosf(ang); sn[i] = sinf(ang);
     }
+    if (c->ng_n) ngram_push(m, token, pos);
     PROF_ADD(MQ4P_OTHER, t);
+    int passes = c->loops > 1 && c->loop_mode == 1 ? c->loops : 1;
+    for (int r = 0; r < passes; r++) {
+    if (r > 0) memcpy(m->x, m->xn, d * 4);             // residual loop: the next pass starts from the normed output
     for (int l = 0; l < c->layers; l++) {
-        MQ4Layer *L = &m->L[l];
+        MQ4Layer *L = r ? &m->loopL[(r - 1) * c->layers + l] : &m->L[l];
         if (c->ng_n && l == c->ng_layer) { ngram_step(m, token, pos); PROF_ADD(MQ4P_NGRAM, t); }
         rmsnorm(m->xn, m->x, L->in_norm, d, c->eps);
         PROF_ADD(MQ4P_OTHER, t);
@@ -687,9 +731,16 @@ float *mq4_step(MQ4Model *m, int token, int pos) {
             PROF_ADD(MQ4P_MAT, t);
         }
         for (int i = 0; i < d; i++) m->x[i] += m->y[i];
+        if (c->loops > 1 && c->loop_mode == 0 && l + 1 == c->loop_exit) rmsnorm(m->zmem, m->x, m->mem_norm, d, c->eps);
     }
     rmsnorm(m->xn, m->x, m->final_norm, d, c->eps);
     PROF_ADD(MQ4P_OTHER, t);
+    }
+    if (c->loops > 1 && c->loop_mode == 0) {           // this token's memory for the tokens after it
+        for (int l = 0; l < c->layers; l++)
+            if (c->reader[l]) mem_append(m, &m->L[l], pos, c->loop_exit >= 0 ? m->zmem : m->xn, cs, sn);
+        PROF_ADD(MQ4P_LOOP, t);
+    }
     matmul(m, m->logits, &m->emb, m->xn);
     PROF_ADD(MQ4P_HEAD, t);
     return m->logits;

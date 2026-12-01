@@ -46,6 +46,12 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
         for (int o = 0; o < 4; o++) { c->ng_order[o] = g[1 + o]; c->ng_rows[o] = g[5 + o]; }
         c->ng_heads = g[9]; c->ng_dim = g[10]; c->ng_layer = g[11]; c->ng_pad = g[12]; c->ng_sqrt = g[13]; c->ng_conv = g[14];
     }
+    c->loops = 1; c->loop_exit = -1;
+    if (ver >= 4) {
+        const int32_t *lp = take(3 * 4), *rd = take(c->layers * 4);
+        c->loops = lp[0]; c->loop_mode = lp[1]; c->loop_exit = lp[2];
+        for (int l = 0; l < c->layers; l++) c->reader[l] = rd[l];
+    }
     int d = c->dim, kd = c->nk * c->dk, vd = c->nv * c->dv, C = 2 * kd + vd;
     m->emb = mat(c->vocab, d); m->final_norm = vec(d);
     for (int l = 0; l < c->layers; l++) {
@@ -97,6 +103,13 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
             mq4_quant_ngram(m);
         }
     }
+    for (int l = 0; l < c->layers; l++)
+        if (c->reader[l]) {
+            MQ4Layer *L = &m->L[l];
+            L->mem_kv = mat(2 * c->kv_heads * c->hd, d); L->mem_k_norm = vec(c->hd);
+            if (w4r) L->mem_kv = mq4_quant_w4r(&L->mem_kv);
+        }
+    if (c->loops > 1 && c->loop_mode == 0 && c->loop_exit >= 0) m->mem_norm = vec(d);
     if (w4r) m->emb = mq4_quant_w4r(&m->emb);
     *n = *(const int32_t *)take(4); *toks = take((size_t)*n * 4); *ref = vec((size_t)*n * c->vocab);
     return 0;
@@ -212,6 +225,13 @@ static int img(const char *path, int N) {
     int agree = 0;
     for (int p = 0; p < x.n_ref; p++) agree += argmax(mq4_step(&m, x.ref[p], p), m.c.vocab) == x.ref_argmax[p];
     printf("reference: argmax agrees with MLX %d/%d\n", agree, x.n_ref);
+    {                                                  // the board's speed run: prompt 0, then 256 greedy steps
+        int pos = 0; const float *lg = NULL;
+        for (int i = 0; i < x.prompt_len[0]; i++) lg = mq4_step(&m, x.prompt[0][i], pos++);
+        printf("speed run, first ids:");
+        for (int nn = 0; nn < 256; nn++) { int t = argmax(lg, m.c.vocab); if (nn < 24) printf(" %d", t); lg = mq4_step(&m, t, pos++); }
+        printf("\n");
+    }
     for (int k = 0; k < x.n_prompts; k++) {
         int pos = 0, tok = 0; const float *lg = NULL;
         for (int i = 0; i < x.prompt_len[k]; i++) lg = mq4_step(&m, tok = x.prompt[k][i], pos++);

@@ -3,9 +3,10 @@
 // internal SRAM (as the layouts bench), decode state and work buffers to SRAM while it lasts. One core, no Wi-Fi.
 // Prints: the reference check (argmax vs MLX on the tokens of a validation story), then a greedy story for every
 // prompt in the image and one sampled story, with tokens per second. Compare with: host_check image.bin img 200.
-// N-gram layer: the int8 table sits in the "ngram" partition and is read in place. Speed of prompt 0 (greedy) with
-// the layer off (speed only, the text is not the model's), the table mapped into the address space (rows through the
-// flash cache, shared with PSRAM) and read with esp_partition_read (no cache), then a profile per part.
+// N-gram layer: the int8 table sits in the "ngram" partition and is mapped into the address space (rows through the
+// flash cache, shared with PSRAM). Loops (plan V6): the image's loop settings are printed. Speed: prompt 0, then
+// SPEED_N greedy steps regardless of <|endoftext|> (the same work for every model), tok/s, the first ids (compare
+// with host_check image.bin img) and a profile per part.
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -19,10 +20,11 @@
 
 #define HOT_KB 100
 #define N_GEN 200
+#define SPEED_N 256
 
 static MQ4Model M;
 static const esp_partition_t *NG;
-static int ng_read(size_t off, void *dst, size_t n) { return esp_partition_read(NG, off, dst, n) != ESP_OK; }
+static int __attribute__((unused)) ng_read(size_t off, void *dst, size_t n) { return esp_partition_read(NG, off, dst, n) != ESP_OK; }
 static uint64_t now_us(void) { return esp_timer_get_time(); }
 static MQ4Extras X;
 static void *a_fast(size_t n) { return heap_caps_aligned_alloc(16, (n + 15) & ~15u, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
@@ -119,25 +121,40 @@ static void gen_task(void *arg) {
                M.c.ng_order[0], M.c.ng_n > 1 ? M.c.ng_order[1] : 0, M.c.ng_heads, M.c.ng_dim, rows * M.c.ng_dim / 1e6,
                M.c.ng_sqrt ? ", sqrt gate" : "", M.c.ng_conv ? ", conv" : "");
     }
+    {
+        int nr = 0; for (int l = 0; l < M.c.layers; l++) nr += M.c.reader[l];
+        printf("layers: ");
+        for (int l = 0; l < M.c.layers; l++) printf("%c%s", M.c.full[l] ? 'A' : 'G', M.c.reader[l] ? "*" : "");
+        if (M.c.loops > 1)
+            printf("; loops %d, %s%s, memory from %s\n", M.c.loops, M.c.loop_mode ? "residual (passes per token)" : "MoLT-KV (one pass per token)",
+                   nr ? ", * reads memory" : "", M.c.loop_exit >= 0 ? "a middle layer" : "the final output");
+        else printf("; no loops\n");
+    }
     int agree = 0;
     for (int p = 0; p < X.n_ref; p++) agree += argmax(mq4_step(&M, X.ref[p], p), M.c.vocab) == X.ref_argmax[p];
     printf("reference: argmax agrees with MLX %d/%d\n", agree, X.n_ref);
-    if (M.c.ng_n) {
-        int keep = M.c.ng_n;
-        M.c.ng_n = 0; double off = story(0, 0, "n-gram layer off (speed only)"); M.c.ng_n = keep;
-        double map = story(0, 0, "table mapped");
-        mq4_ng_read = ng_read; double rd = story(0, 0, "table via esp_partition_read"); mq4_ng_read = NULL;
-        memset(mq4_prof_us, 0, sizeof mq4_prof_us); mq4_now_us = now_us;
-        int pos = 0, n = 0; const float *lg = NULL;
+    for (int prof = 0; prof < 2; prof++) {             // speed, then the same run with the profile
+        int pos = 0, ids[24]; const float *lg = NULL;
         for (int i = 0; i < X.prompt_len[0]; i++) lg = mq4_step(&M, X.prompt[0][i], pos++);
-        memset(mq4_prof_us, 0, sizeof mq4_prof_us);
-        for (; n < N_GEN; n++) { int t = argmax(lg, M.c.vocab); if (!t) break; lg = mq4_step(&M, t, pos++); }
+        memset(mq4_prof_us, 0, sizeof mq4_prof_us); mq4_now_us = prof ? now_us : NULL;
+        uint64_t t0 = esp_timer_get_time();
+        for (int n = 0; n < SPEED_N; n++) {
+            int t = argmax(lg, M.c.vocab); if (n < 24) ids[n] = t;
+            lg = mq4_step(&M, t, pos++);
+            if ((n & 31) == 31) vTaskDelay(1);
+        }
+        double dt = (esp_timer_get_time() - t0) / 1e6;
         mq4_now_us = NULL;
-        static const char *nm[MQ4P_N] = {"matrices", "GDN", "attention", "output", "other", "n-gram"};
-        printf("profile, table mapped, us per token over %d tokens:", n);
-        for (int i = 0; i < MQ4P_N; i++) printf(" %s %.0f", nm[i], (double)mq4_prof_us[i] / n);
-        printf("\nspeed: layer off %.1f, table mapped %.1f (%+.1f%%), esp_partition_read %.1f (%+.1f%%) tok/s\n",
-               off, map, 100 * (map / off - 1), rd, 100 * (rd / off - 1));
+        if (!prof) {
+            printf("speed: %d tokens after prompt 0 in %.2f s: %.1f tok/s; first ids:", SPEED_N, dt, SPEED_N / dt);
+            for (int i = 0; i < 24; i++) printf(" %d", ids[i]);
+            printf("\n");
+        } else {
+            static const char *nm[MQ4P_N] = {"matrices", "GDN", "attention", "output", "other", "n-gram", "loop memory"};
+            printf("profile, us per token:");
+            for (int i = 0; i < MQ4P_N; i++) printf(" %s %.0f", nm[i], (double)mq4_prof_us[i] / SPEED_N);
+            printf("\n");
+        }
     }
     for (int k = 0; k < X.n_prompts; k++) story(k, 0, NULL);
     story(0, 0.8f, NULL);

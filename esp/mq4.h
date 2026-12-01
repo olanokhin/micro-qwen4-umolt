@@ -23,6 +23,12 @@ typedef struct {
     // one row of ng_dim numbers; rows per head of each order (powers of two); ng_pad: context before the story start
     // is <|endoftext|>; ng_sqrt: gate sigmoid(sign sqrt|s|); ng_conv: taps of the dilated conv (0: none)
     int ng_n, ng_order[4], ng_rows[4], ng_heads, ng_dim, ng_layer, ng_pad, ng_sqrt, ng_conv;
+    // loops (micro_qwen4/model.py, plan V6) when loops > 1. loop_mode 0, MoLT-KV: one pass per token; the attention
+    // layers with reader[l] read memory keys/values of the earlier tokens (written into their KV cache after each
+    // token's pass, projected from the final normed output or, with loop_exit >= 0, from the output after loop_exit
+    // layers through mem_norm) plus their own key/value at the token. loop_mode 1, residual: `loops` passes per
+    // token, pass r > 0 starts from the previous pass's normed output, every pass has its own state.
+    int loops, loop_mode, loop_exit, reader[MQ4_MAXL];
 } MQ4Config;
 
 // y = W x, W: [out][in]. bits 4 (W4R): q4 [out][in/32][16] nibbles (u = q + 8; low nibbles are inputs 0..15 of a
@@ -51,6 +57,7 @@ typedef struct {
     void *S;                             // GDN: [nv][dk][dv] f32 or int16; Q16: [nv][dv][dk] int16
     float *S_scale; int32_t *S_max;      // int16 state: S = scale * Ŝ per value head; max |Ŝ|
     int8_t *kq, *vT; float *ks, *vs;     // attention: int8 K [pos][kvh][hd], V transposed [kvh][hd][max_pos], scales
+    MQ4Mat mem_kv; const float *mem_k_norm;  // loop memory readers: k and v rows [2·kvh·hd][dim], key norm [hd]
 } MQ4Layer;
 
 typedef struct {
@@ -67,6 +74,9 @@ typedef struct {
     MQ4Mat ng_key, ng_value;
     const float *ng_hnorm, *ng_knorm, *ng_cnorm, *ng_conv_w;
     int32_t ng_hist[8]; float *ng_chist, *ng_e, *ng_k, *ng_v; int8_t *ng_row;
+    // loops: memory norm (loop_exit), memory source buffer [dim]; residual loops: layers of passes 1.. (weights
+    // shared with L, own state), [(loops-1)·layers]
+    const float *mem_norm; float *zmem; MQ4Layer *loopL;
     // work buffers
     float *x, *xn, *y, *hb, *qkv, *att, *logits, *scores, *gdn_out, *kv, *delta, *ey;
     int8_t *xq, *qq, *wq, *xq2;
@@ -85,7 +95,7 @@ float *mq4_step(MQ4Model *m, int token, int pos);
 float mq4_exp(float x);                  // the engine's fast exp (board: ~16x faster than expf)
 
 // Profiling: microseconds per part, accumulated over calls (if mq4_now_us is set).
-enum { MQ4P_MAT, MQ4P_GDN, MQ4P_ATTN, MQ4P_HEAD, MQ4P_OTHER, MQ4P_NGRAM, MQ4P_N };
+enum { MQ4P_MAT, MQ4P_GDN, MQ4P_ATTN, MQ4P_HEAD, MQ4P_OTHER, MQ4P_NGRAM, MQ4P_LOOP, MQ4P_N };
 // n-gram rows from outside memory: copy n bytes at offset off of the int8 table into dst; 0 on success. NULL: ng_tab_q.
 extern int (*mq4_ng_read)(size_t off, void *dst, size_t n);
 extern uint64_t mq4_prof_us[MQ4P_N];
