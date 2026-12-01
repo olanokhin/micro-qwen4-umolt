@@ -99,7 +99,7 @@ flowchart TD
   A029["<b>ADR-029</b> Instruction data: whole Instruct pairs, clean held-out sets<br/>· random windows, as in the published micro-qwen3 (control)<br/>· whole pairs without cleaning<br/>✓ whole pairs, held-out stories removed from training, judged on the clean part"]
   A030["<b>ADR-030</b> Instruction metrics: every instruction measured on its own<br/>· answer bpb only (control)<br/>· quotes for dialogue only, as in micro-qwen3<br/>✓ bpb + words + ending + a detector per feature, requested against not requested"]
   class A030 open
-  A031["<b>ADR-031</b> Instruction stage without QAT first<br/>· instruction stage with QAT from the start, as micro-qwen3 (control)<br/>✓ instruction stage in full precision first, QAT later on top of it"]
+  A031["<b>ADR-031</b> Instruction stage without QAT first<br/>· instruction stage with QAT from the start, as micro-qwen3 (control)<br/>✓ instruction stage in full precision first, QAT later on top of it<br/>✓ orders with the fields as in the dataset, to find the ceiling<br/>· field dropout (only if a run shows the need)"]
   class A031 open
   A002 --> A003
   A003 --> A004
@@ -172,5 +172,5 @@ flowchart TD
 - [ADR-028](028-order-service-tokens.md) Orders made of service tokens (2026-12-01, accepted): chosen order made of service tokens; against: order in words, as in micro-qwen3 (control); builds on ADR-002, ADR-017, ADR-015
 - [ADR-029](029-instruct-data.md) Instruction data: whole Instruct pairs, clean held-out sets (2026-12-01, accepted): chosen whole pairs, held-out stories removed from training, judged on the clean part; against: random windows, as in the published micro-qwen3 (control), whole pairs without cleaning; builds on ADR-002, ADR-028
 - [ADR-030](030-instruction-metrics.md) Instruction metrics: every instruction measured on its own (2026-12-01, proposed (detectors checked; the zero level of the base is running)): chosen bpb + words + ending + a detector per feature, requested against not requested; against: answer bpb only (control), quotes for dialogue only, as in micro-qwen3; builds on ADR-028, ADR-029
-- [ADR-031](031-clean-instruction-stage.md) Instruction stage without QAT first (2026-12-01, proposed (the order of the fields to decide, then the run)): chosen instruction stage in full precision first, QAT later on top of it; against: instruction stage with QAT from the start, as micro-qwen3 (control); builds on ADR-024, ADR-026, ADR-029, ADR-030
+- [ADR-031](031-clean-instruction-stage.md) Instruction stage without QAT first (2026-12-01, proposed (run 1 going: the fields as in the dataset)): chosen instruction stage in full precision first, QAT later on top of it, orders with the fields as in the dataset, to find the ceiling; against: instruction stage with QAT from the start, as micro-qwen3 (control), field dropout (only if a run shows the need); builds on ADR-024, ADR-026, ADR-029, ADR-030
 <!-- /tree -->

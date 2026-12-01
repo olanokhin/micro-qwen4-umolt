@@ -1,10 +1,10 @@
 # ADR-031. Instruction stage without QAT first
 
-- **Status:** proposed (the order of the fields to decide, then the run)
+- **Status:** proposed (run 1 going: the fields as in the dataset)
 - **Date:** 2026-12-01
 - **Decided by:** the author (no QAT until the model is shown to learn the orders in full precision)
 - **Links:** builds on ADR-024, ADR-026, ADR-029, ADR-030
-- **Branches:** instruction stage with QAT from the start, as micro-qwen3 (control); **instruction stage in full precision first, QAT later on top of it (chosen)**
+- **Branches:** instruction stage with QAT from the start, as micro-qwen3 (control); **instruction stage in full precision first, QAT later on top of it (chosen)**; **orders with the fields as in the dataset, to find the ceiling (chosen)**; field dropout (only if a run shows the need)
 - **Plan section:** `docs/plan.md`, starting rules 4
 
 ## Context
@@ -29,6 +29,10 @@ fields as they are, the model never sees the order the studio sends (words and f
 | fields as in the dataset | every "write" order has its plot; studio orders are out of the training distribution |
 | field dropout | the plot and the sentence are each left out at random (half of the time) when the pairs are built; the model sees studio-like orders too |
 
+The author's choice (2026-12-01): train on the fields as they are, to find the ceiling of what the model can learn.
+The full orders show the ceiling; the studio orders (never seen in training) show how far it carries over. Field
+dropout comes only for what the model then fails to follow, in a second run.
+
 ## How we will test
 
 - Start: `runs/long-moe-s192e24-h32-muon-umolt32` (0.4201), config and weights (`--base-run`).
@@ -46,7 +50,7 @@ Not yet.
 
 ## Decision
 
-Proposed.
+Proposed. Run 1: `runs/sft-umolt32-ds-120M`, fields as in the dataset.
 
 ## Data and commits
 
