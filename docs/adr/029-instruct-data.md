@@ -101,4 +101,4 @@ following and the answer bpb are measured on the official Instruct valid: the co
 
 - Scripts: `experiments/data-overlap/overlap.py` (overlap.json, overlap.log), `scripts/prepare_instruct.py`
 - Data: `data/instruct-v4096-w512` (meta.json, the build log next to it)
-- Commits: `4a3ad0c` overlap measurement and the proposal; data build: will be
+- Commits: `4a3ad0c` overlap measurement and the proposal; `ff80419` data build and the English ADRs
