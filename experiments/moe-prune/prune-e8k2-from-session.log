@@ -1,0 +1,16 @@
+# Extracted from the Claude Code session transcript 9cc2f5f0-af75-4a14-b991-c63d07d3aa7e, tool output at 2026-11-29T23:46:32.989Z UTC.
+# The original log was not saved to the repo; this is the command output as it appeared in the session.
+
+runs/moe-5x192-e8k2: 8 experts, 2 active, 384034 tokens of 2000 stories
+share of picks per layer (sorted, %), uniform = 12.5
+  layer 0: 21.1 20.3 15.6 15.5 13.1  6.2  5.5  2.5   max/min 8.3
+  layer 1: 23.6 21.1 17.1 10.5  9.5  9.0  4.8  4.4   max/min 5.4
+  layer 2: 24.8 20.2 17.1 11.9  8.6  8.0  5.3  4.0   max/min 6.2
+  layer 3: 41.2 21.4 12.1  7.4  5.3  5.0  4.0  3.7   max/min 11.2
+  layer 4: 33.0 32.3 22.6  3.0  2.9  2.7  2.0  1.5   max/min 21.3
+
+no pruning: 8 experts, bpb 0.4979
+keep  7 of 8 (-12%): bpb by REAP 0.4981 (+0.02%), by share 0.5129 (+3.00%)
+keep  6 of 8 (-25%): bpb by REAP 0.5094 (+2.31%), by share 0.5233 (+5.09%)
+keep  5 of 8 (-38%): bpb by REAP 0.5339 (+7.21%), by share 0.5555 (+11.55%)
+keep  4 of 8 (-50%): bpb by REAP 0.5952 (+19.54%), by share 0.6309 (+26.71%)

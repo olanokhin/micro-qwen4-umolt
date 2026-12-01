@@ -1,0 +1,11 @@
+# Extracted from the Claude Code session transcript 9cc2f5f0-af75-4a14-b991-c63d07d3aa7e, tool output at 2026-11-29T22:37:32.226Z UTC.
+# The original log was not saved to the repo; this is the command output as it appeared in the session.
+
+Project build complete. To flash, run:
+3
+check mode 0 (PIE rows vs C rows): p0 0.0e+00 p1 0.0e+00 p2 0.0e+00 p4 0.0e+00 p16 0.0e+00 p64 0.0e+00 p255 0.0e+00 | worst 0.00e+00, argmax agrees 256/256
+check mode 1 (all PIE vs all C): p0 0.0e+00 p1 0.0e+00 p2 0.0e+00 p4 0.0e+00 p16 0.0e+00 p64 0.0e+00 p255 0.0e+00 | worst 0.00e+00, argmax agrees 256/256
+5x192               | 1.64 MB | state 179 KB SRAM   0 KB PSRAM | free SRAM 136 KB |  33.5 tok/s (pos<64  34.8, last 64  32.7) | ms/tok mat 17.59 gdn  3.34 attn  1.30 head  5.72 other  1.74
+5x192 key3          | 1.74 MB | state 191 KB SRAM   0 KB PSRAM | free SRAM 123 KB |  30.8 tok/s (pos<64  31.8, last 64  30.1) | ms/tok mat 19.00 gdn  4.58 attn  1.30 head  5.72 other  1.75
+5x192 key3 i512     | 1.65 MB | state 191 KB SRAM   0 KB PSRAM | free SRAM 123 KB |  32.2 tok/s (pos<64  33.3, last 64  31.4) | ms/tok mat 17.73 gdn  4.58 attn  1.30 head  5.72 other  1.59
+5x192 nope          | 1.64 MB | state 179 KB SRAM   0 KB PSRAM | free SRAM 136 KB |  33.6 tok/s (pos<64  34.8, last 64  32.8) | ms/tok mat 17.58 gdn  3.33 attn  1.29 head  5.72 other  1.68
