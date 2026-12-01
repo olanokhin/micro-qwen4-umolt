@@ -53,4 +53,4 @@ Proposed.
 ## Data and commits
 
 - Scripts: `scripts/prepare_instruct.py` (`--drop-features`), `scripts/instruct_eval.py` (`features_all`), `scripts/sft2.sh`
-- Commits: will be
+- Commits: fd91385 (data option, eval, run chain)
