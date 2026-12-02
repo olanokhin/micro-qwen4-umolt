@@ -92,4 +92,4 @@ hypothesis holds weakly: the gains are in the studio order only, and modest.
 ## Data and commits
 
 - Scripts: `scripts/prepare_instruct.py` (`--drop-features`), `scripts/instruct_eval.py` (`features_all`), `scripts/sft2.sh`
-- Commits: fd91385 (data option, eval, run chain)
+- Commits: fd91385 (data option, eval, run chain), 7ee0a21 (results)
