@@ -21,6 +21,10 @@ Writes: train.bin / train.used.bin (as the base), valid.jsonl, tokenizer.json (t
 
 --drop-features (ADR-032): the named features are left out of every order, train and valid; the stories stay. Their
 service tokens stay reserved, never seen. valid.jsonl keeps the dataset's labels in `features_all` for the metrics.
+
+--field-dropout P (ADR-034): in the training write pairs the plot and the sentence are each left out with probability
+P, independently, from a fixed data seed; words and features always stay, so some orders look like the studio's.
+Summarize pairs and the valid file are unchanged.
 """
 import argparse, hashlib, json, re, shutil, sys, time
 from pathlib import Path
@@ -97,15 +101,20 @@ def from_fields(doc):
 
 
 DROP = set()
+FD = {"p": 0.0, "rng": np.random.default_rng(34)}
 
 
 def kept(feats):
     return [x for x in feats if x not in DROP]
 
 
-def encode(pairs, tok):
+def encode(pairs, tok, dropout=False):
     """-> list of (ids, answer start) for each pair; ids = [EOT, USER, ..., ASSISTANT, answer...]."""
     texts = []
+    if dropout and FD["p"] > 0:
+        pairs = [dict(p, plot=None if FD["rng"].random() < FD["p"] else p["plot"],
+                      sentence=None if FD["rng"].random() < FD["p"] else p["sentence"]) if p["task"] == "write" else p
+                 for p in pairs]
     for p in pairs:
         if p["task"] == "write":
             words = " " + " ".join(x.strip() for x in p["words"].split(",") if x.strip()) if p["words"] else ""
@@ -135,9 +144,11 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--limit", type=int, default=0, help="first N training records (a quick check)")
     ap.add_argument("--drop-features", default="", help="features left out of the orders, e.g. Foreshadowing,Conflict")
+    ap.add_argument("--field-dropout", type=float, default=0.0, help="training write pairs: plot and sentence each left out with this probability")
     a = ap.parse_args()
     DROP.update(x for x in a.drop_features.split(",") if x)
     assert DROP <= set(FEATURE_TOK), DROP
+    FD["p"] = a.field_dropout
     t0 = time.time()
     a.out.mkdir(parents=True, exist_ok=True)
     tok = Tokenizer.from_file(str(a.base / "tokenizer.json"))
@@ -161,7 +172,7 @@ def main():
 
     def flush():
         nonlocal n_long, ans_tok
-        for ids, qa in encode(batch, tok):
+        for ids, qa in encode(batch, tok, dropout=True):
             if len(ids) > WIN:
                 n_long += 1; continue
             flat.append(np.asarray(ids, np.uint16)); lengths.append(len(ids)); ans_tok += len(ids) - qa
@@ -222,7 +233,7 @@ def main():
 
     meta = {"dataset": "TinyStoriesInstruct, official train / valid; pairs whose story is in TinyStories V2 valid "
                        "dropped from train (ADR-029)", "vocab_text": 4096, "eot_id": 0, "model_vocab": 4128,
-            "service_tokens": T, "dropped_features": sorted(DROP), "window": WIN, "train_records": n_rec, "train_dropped_v2_valid": n_leak,
+            "service_tokens": T, "dropped_features": sorted(DROP), "field_dropout": FD["p"], "window": WIN, "train_records": n_rec, "train_dropped_v2_valid": n_leak,
             "train_unparsed": n_bad, "train_too_long": n_long, "train_pairs": n_pairs, "train_pairs_by_task_before_length_filter": by_task,
             "train_tokens": n_tok, "train_answer_tokens": int(ans_tok), "windows": int(n_win),
             "valid_records": len(docs), "valid_pairs": nv, "valid_clean": n_clean}

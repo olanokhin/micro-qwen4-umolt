@@ -58,6 +58,7 @@ ADR-026 on they are written when the fork appears.
 | [031](031-clean-instruction-stage.md) | Instruction stage without QAT first | accepted | 2026-12-01 |
 | [032](032-drop-weak-features.md) | Drop the weak features from the orders | accepted | 2026-12-02 |
 | [033](033-three-seeds-every-comparison.md) | Every comparison on three seeds | accepted | 2026-12-02 |
+| [034](034-field-dropout.md) | Field dropout for the studio order | proposed | 2026-12-02 |
 
 <!-- tree -->
 ## Decision tree
@@ -104,6 +105,8 @@ flowchart TD
   A031["<b>ADR-031</b> Instruction stage without QAT first<br/>· instruction stage with QAT from the start, as micro-qwen3 (control)<br/>✓ instruction stage in full precision first, QAT later on top of it<br/>✓ orders with the fields as in the dataset, to find the ceiling<br/>· field dropout (only if a run shows the need)"]
   A032["<b>ADR-032</b> Drop the weak features from the orders<br/>· all six features (control, run 1)<br/>✓ foreshadowing and conflict dropped<br/>· twist dropped too"]
   A033["<b>ADR-033</b> Every comparison on three seeds<br/>· one seed and a threshold from the seed noise (ADR-013, control)<br/>✓ every variant on 3 seeds, mean ± std"]
+  A034["<b>ADR-034</b> Field dropout for the studio order<br/>· orders with every field the dataset pair has (control, run 2 of ADR-032)<br/>✓ plot and sentence each left out at random, half of the time"]
+  class A034 open
   A002 --> A003
   A003 --> A004
   A005 --> A006
@@ -143,6 +146,7 @@ flowchart TD
   A033 --> A032
   A013 --> A033
   A013 -.->|superseded| A033
+  A032 --> A034
   classDef old fill:#eee,color:#888,stroke:#bbb
   classDef open stroke-dasharray:4 3,stroke-width:2px
 ```
@@ -182,4 +186,5 @@ flowchart TD
 - [ADR-031](031-clean-instruction-stage.md) Instruction stage without QAT first (2026-12-01, accepted): chosen instruction stage in full precision first, QAT later on top of it, orders with the fields as in the dataset, to find the ceiling; against: instruction stage with QAT from the start, as micro-qwen3 (control), field dropout (only if a run shows the need); builds on ADR-024, ADR-026, ADR-029, ADR-030
 - [ADR-032](032-drop-weak-features.md) Drop the weak features from the orders (2026-12-02, accepted (three seeds, ADR-033)): chosen foreshadowing and conflict dropped; against: all six features (control, run 1), twist dropped too; builds on ADR-030, ADR-031, ADR-033
 - [ADR-033](033-three-seeds-every-comparison.md) Every comparison on three seeds (2026-12-02, accepted): chosen every variant on 3 seeds, mean ± std; against: one seed and a threshold from the seed noise (ADR-013, control); builds on ADR-013
+- [ADR-034](034-field-dropout.md) Field dropout for the studio order (2026-12-02, proposed (three seeds running)): chosen plot and sentence each left out at random, half of the time; against: orders with every field the dataset pair has (control, run 2 of ADR-032); builds on ADR-031, ADR-032, ADR-033
 <!-- /tree -->
