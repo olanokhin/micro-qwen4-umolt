@@ -37,7 +37,7 @@ ADR-026 on they are written when the fork appears.
 | [010](010-full-attention.md) | Full attention: one layer | accepted | 2026-11-29 |
 | [011](011-gdn-state-q16.md) | GDN state on the board: Q16 on PIE, fast math | accepted | 2026-11-29 |
 | [012](012-layout-5x192.md) | Layout 5×192 | accepted | 2026-11-29 |
-| [013](013-selection-threshold.md) | Selection threshold 0.002 from three seeds | accepted | 2026-11-29 |
+| [013](013-selection-threshold.md) | Selection threshold 0.002 from three seeds | superseded by ADR-033 | 2026-11-29 |
 | [014](014-nope.md) | NoPE instead of RoPE | accepted | 2026-11-29 |
 | [015](015-window-512.md) | Context window 512 | accepted | 2026-11-29 |
 | [016](016-moe.md) | MoE: shared 192 + 24 experts of 192, 2 active | accepted | 2026-11-30 |
@@ -56,7 +56,8 @@ ADR-026 on they are written when the fork appears.
 | [029](029-instruct-data.md) | Instruction data: whole Instruct pairs, clean held-out sets | accepted | 2026-12-01 |
 | [030](030-instruction-metrics.md) | Instruction metrics: every instruction measured on its own | accepted | 2026-12-01 |
 | [031](031-clean-instruction-stage.md) | Instruction stage without QAT first | accepted | 2026-12-01 |
-| [032](032-drop-weak-features.md) | Drop the weak features from the orders | accepted | 2026-12-02 |
+| [032](032-drop-weak-features.md) | Drop the weak features from the orders | proposed | 2026-12-02 |
+| [033](033-three-seeds-every-comparison.md) | Every comparison on three seeds | accepted | 2026-12-02 |
 
 <!-- tree -->
 ## Decision tree
@@ -80,6 +81,7 @@ flowchart TD
   A011["<b>ADR-011</b> GDN state on the board: Q16 on PIE, fast math<br/>· fp32 (as in Qwen)<br/>· fp16<br/>· int32<br/>· first int16<br/>· Q16 in C<br/>✓ Q16 on PIE with fast math<br/>· Q16 entirely in PSRAM<br/>· int8 (postponed)"]
   A012["<b>ADR-012</b> Layout 5×192<br/>✓ 5×192 working base<br/>· 12×128 finalist<br/>· 3×256"]
   A013["<b>ADR-013</b> Selection threshold 0.002 from three seeds<br/>· A1 every option on 3 seeds<br/>· A2 threshold ~0.0015 from three seeds<br/>✓ A3 threshold 0.002 from four measurements"]
+  class A013 old
   A014["<b>ADR-014</b> NoPE instead of RoPE<br/>· RoPE on 16 dimensions (control)<br/>✓ NoPE"]
   A015["<b>ADR-015</b> Context window 512<br/>✓ 512 (control)<br/>· 448<br/>· 384"]
   A016["<b>ADR-016</b> MoE: shared 192 + 24 experts of 192, 2 active<br/>· dense MLP 576 (control)<br/>· 8 of 288, 2 active<br/>· 16 of 288, 2 active<br/>· 4 of 576, 1 active<br/>· shared 288 + 8 of 288, 1 active<br/>✓ shared 192 + 24 of 192, 2 active<br/>· shared 128 + 32 of 128, 3 active"]
@@ -101,6 +103,8 @@ flowchart TD
   A030["<b>ADR-030</b> Instruction metrics: every instruction measured on its own<br/>· answer bpb only (control)<br/>· quotes for dialogue only, as in micro-qwen3<br/>✓ bpb + words + ending + a detector per feature, requested against not requested"]
   A031["<b>ADR-031</b> Instruction stage without QAT first<br/>· instruction stage with QAT from the start, as micro-qwen3 (control)<br/>✓ instruction stage in full precision first, QAT later on top of it<br/>✓ orders with the fields as in the dataset, to find the ceiling<br/>· field dropout (only if a run shows the need)"]
   A032["<b>ADR-032</b> Drop the weak features from the orders<br/>· all six features (control, run 1)<br/>✓ foreshadowing and conflict dropped<br/>· twist dropped too"]
+  class A032 open
+  A033["<b>ADR-033</b> Every comparison on three seeds<br/>· one seed and a threshold from the seed noise (ADR-013, control)<br/>✓ every variant on 3 seeds, mean ± std"]
   A002 --> A003
   A003 --> A004
   A005 --> A006
@@ -137,6 +141,9 @@ flowchart TD
   A026 --> A031
   A030 --> A031
   A031 --> A032
+  A033 --> A032
+  A013 --> A033
+  A013 -.->|superseded| A033
   classDef old fill:#eee,color:#888,stroke:#bbb
   classDef open stroke-dasharray:4 3,stroke-width:2px
 ```
@@ -155,7 +162,7 @@ flowchart TD
 - [ADR-010](010-full-attention.md) Full attention: one layer (2026-11-29, accepted): chosen A1 one layer: 12×128 layer 6, 5×192 layer 3 (control); against: A2 12×128 layer 10, A3 12×128 layer 11, A4 12×128 Qwen pattern 3, 7, 11, A5 5×192 layers 1 and 3; builds on ADR-008, ADR-011, ADR-012, ADR-013
 - [ADR-011](011-gdn-state-q16.md) GDN state on the board: Q16 on PIE, fast math (2026-11-29, accepted): chosen Q16 on PIE with fast math; against: fp32 (as in Qwen), fp16, int32, first int16, Q16 in C, Q16 entirely in PSRAM, int8 (postponed); builds on ADR-006
 - [ADR-012](012-layout-5x192.md) Layout 5×192 (2026-11-29, accepted): chosen 5×192 working base; against: 12×128 finalist, 3×256; builds on ADR-007, ADR-008, ADR-011
-- [ADR-013](013-selection-threshold.md) Selection threshold 0.002 from three seeds (2026-11-29, accepted): chosen A3 threshold 0.002 from four measurements; against: A1 every option on 3 seeds, A2 threshold ~0.0015 from three seeds; builds on ADR-008, ADR-009, ADR-012
+- [ADR-013](013-selection-threshold.md) Selection threshold 0.002 from three seeds (2026-11-29, superseded by ADR-033): chosen A3 threshold 0.002 from four measurements; against: A1 every option on 3 seeds, A2 threshold ~0.0015 from three seeds; builds on ADR-008, ADR-009, ADR-012
 - [ADR-014](014-nope.md) NoPE instead of RoPE (2026-11-29, accepted): chosen NoPE; against: RoPE on 16 dimensions (control); builds on ADR-012, ADR-013
 - [ADR-015](015-window-512.md) Context window 512 (2026-11-29, accepted): chosen 512 (control); against: 448, 384; builds on ADR-002, ADR-011, ADR-012
 - [ADR-016](016-moe.md) MoE: shared 192 + 24 experts of 192, 2 active (2026-11-30, accepted): chosen shared 192 + 24 of 192, 2 active; against: dense MLP 576 (control), 8 of 288, 2 active, 16 of 288, 2 active, 4 of 576, 1 active, shared 288 + 8 of 288, 1 active, shared 128 + 32 of 128, 3 active; builds on ADR-012, ADR-013, ADR-014
@@ -174,5 +181,6 @@ flowchart TD
 - [ADR-029](029-instruct-data.md) Instruction data: whole Instruct pairs, clean held-out sets (2026-12-01, accepted): chosen whole pairs, held-out stories removed from training, judged on the clean part; against: random windows, as in the published micro-qwen3 (control), whole pairs without cleaning; builds on ADR-002, ADR-028
 - [ADR-030](030-instruction-metrics.md) Instruction metrics: every instruction measured on its own (2026-12-01, accepted): chosen bpb + words + ending + a detector per feature, requested against not requested; against: answer bpb only (control), quotes for dialogue only, as in micro-qwen3; builds on ADR-028, ADR-029
 - [ADR-031](031-clean-instruction-stage.md) Instruction stage without QAT first (2026-12-01, accepted): chosen instruction stage in full precision first, QAT later on top of it, orders with the fields as in the dataset, to find the ceiling; against: instruction stage with QAT from the start, as micro-qwen3 (control), field dropout (only if a run shows the need); builds on ADR-024, ADR-026, ADR-029, ADR-030
-- [ADR-032](032-drop-weak-features.md) Drop the weak features from the orders (2026-12-02, accepted): chosen foreshadowing and conflict dropped; against: all six features (control, run 1), twist dropped too; builds on ADR-030, ADR-031
+- [ADR-032](032-drop-weak-features.md) Drop the weak features from the orders (2026-12-02, proposed (one seed done; seeds 1 and 2 running, ADR-033)): chosen foreshadowing and conflict dropped; against: all six features (control, run 1), twist dropped too; builds on ADR-030, ADR-031, ADR-033
+- [ADR-033](033-three-seeds-every-comparison.md) Every comparison on three seeds (2026-12-02, accepted): chosen every variant on 3 seeds, mean ± std; against: one seed and a threshold from the seed noise (ADR-013, control); builds on ADR-013
 <!-- /tree -->

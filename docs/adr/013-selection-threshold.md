@@ -1,9 +1,9 @@
 # ADR-013. Selection threshold 0.002 from three seeds
 
-- **Status:** accepted
+- **Status:** superseded by ADR-033
 - **Date:** 2026-11-29
 - **Decided by:** the author, on Claude's proposal: the author launched 3 seeds of the base ("Yes, we follow the plan. Run 3 seeds", translated from Russian), Claude derived the threshold from the spread
-- **Links:** builds on ADR-008, ADR-009, ADR-012
+- **Links:** builds on ADR-008, ADR-009, ADR-012; superseded by ADR-033
 - **Branches:** A1 every option on 3 seeds; A2 threshold ~0.0015 from three seeds; **A3 threshold 0.002 from four measurements (chosen)**
 - **Plan section:** `docs/plan.md`, G, "Base on 3 seeds"; rule V "3 seeds per point"
 

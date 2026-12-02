@@ -1,9 +1,9 @@
 # ADR-032. Drop the weak features from the orders
 
-- **Status:** accepted
+- **Status:** proposed (one seed done; seeds 1 and 2 running, ADR-033)
 - **Date:** 2026-12-02
 - **Decided by:** the author, on Claude's proposal (foreshadowing and conflict; twist stays); kept by the threshold (gains, no losses)
-- **Links:** builds on ADR-030, ADR-031
+- **Links:** builds on ADR-030, ADR-031, ADR-033
 - **Branches:** all six features (control, run 1); **foreshadowing and conflict dropped (chosen)**; twist dropped too
 - **Plan section:** `docs/plan.md`, starting rules 4
 
@@ -44,7 +44,7 @@ If nothing moves, the two features cost nothing and the drop is only a product d
 
 ## Results
 
-Run 2, `runs/sft-umolt32-ds-noFC-120M`: 120M window tokens, 48 minutes. Metrics on the same 2,000 clean "write" pairs
+Seed 0 (preliminary, one seed; ADR-033 requires three). Run 2, `runs/sft-umolt32-ds-noFC-120M`: 120M window tokens, 48 minutes. Metrics on the same 2,000 clean "write" pairs
 as run 1; the gap ratio (model gap / dataset gap) with its standard error.
 
 | Feature | requested | run 1, full | run 2, full | run 1, studio | run 2, studio |
@@ -79,7 +79,7 @@ The dropped features, detection rate when the dataset's story had the feature / 
 
 ## Decision
 
-Accepted: foreshadowing and conflict leave the orders; run 2 (`runs/sft-umolt32-ds-noFC-120M`) becomes the reference
+Preliminary, on seed 0 (to be confirmed on three seeds): foreshadowing and conflict leave the orders; run 2 (`runs/sft-umolt32-ds-noFC-120M`) becomes the reference
 instruction model. The studio and the board page offer four features: dialogue, bad ending, moral, twist. The capacity
 hypothesis holds weakly: the gains are in the studio order only, and modest.
 
