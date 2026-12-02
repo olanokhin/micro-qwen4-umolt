@@ -106,4 +106,4 @@ gain of 0.14 on one feature asked in a tenth of the orders. Run 2 of ADR-032 sta
 
 - Scripts: `scripts/prepare_instruct.py` (`--field-dropout`), `scripts/sft_fd.sh`
 - Runs: `runs/sft-umolt32-ds-noFC-fd50-120M-s{0,1,2}`, `runs/sft_fd.chain.log`; data `instruct-v4096-w512-noFC-fd50` (HDD master, SSD working copy)
-- Commits: a128189 (decision, data option, seeds chain), PENDING (results)
+- Commits: a128189 (decision, data option, seeds chain), b744118 (results)
