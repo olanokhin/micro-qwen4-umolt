@@ -115,4 +115,4 @@ instruction model; the studio and the board page offer four features: dialogue, 
 
 - Scripts: `scripts/prepare_instruct.py` (`--drop-features`), `scripts/instruct_eval.py` (`features_all`), `scripts/sft2.sh`, `scripts/sft_seeds.sh`
 - Runs: `runs/sft-umolt32-ds-120M{,-s1,-s2}`, `runs/sft-umolt32-ds-noFC-120M{,-s1,-s2}`
-- Commits: fd91385 (data option, eval, run chain), 7ee0a21 (seed-0 results), PENDING (three seeds)
+- Commits: fd91385 (data option, eval, run chain), 7ee0a21 (seed-0 results), 1221900 (three seeds)
