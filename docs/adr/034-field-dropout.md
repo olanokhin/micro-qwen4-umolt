@@ -60,4 +60,4 @@ Pending.
 ## Data and commits
 
 - Scripts: `scripts/prepare_instruct.py` (`--field-dropout`), `scripts/sft_fd.sh`
-- Commits: PENDING
+- Commits: a128189 (decision, data option, seeds chain)
