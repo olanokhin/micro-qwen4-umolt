@@ -55,4 +55,4 @@ decision depends on them.
 
 - Scripts: `scripts/sft_seeds.sh`
 - Runs and logs: `runs/sft-umolt32-ds-120M-s{1,2}`, `runs/sft-umolt32-ds-noFC-120M-s{1,2}`, `runs/sft_seeds.chain.log`
-- Commits: will be
+- Commits: 0af9d43 (decision, seeds chain)
