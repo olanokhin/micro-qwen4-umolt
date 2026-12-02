@@ -1,8 +1,8 @@
 # ADR-032. Drop the weak features from the orders
 
-- **Status:** proposed (one seed done; seeds 1 and 2 running, ADR-033)
+- **Status:** accepted (three seeds, ADR-033)
 - **Date:** 2026-12-02
-- **Decided by:** the author, on Claude's proposal (foreshadowing and conflict; twist stays); kept by the threshold (gains, no losses)
+- **Decided by:** the author, on Claude's proposal (foreshadowing and conflict; twist stays); kept as a product decision: no difference on three seeds
 - **Links:** builds on ADR-030, ADR-031, ADR-033
 - **Branches:** all six features (control, run 1); **foreshadowing and conflict dropped (chosen)**; twist dropped too
 - **Plan section:** `docs/plan.md`, starting rules 4
@@ -39,57 +39,80 @@ If nothing moves, the two features cost nothing and the drop is only a product d
 - Metrics of ADR-030 on the same 2,000 clean "write" pairs as run 1 (`instruct_eval_n2000.json`; the pool is taken by
   the dataset labels, so the picks are identical), both kinds of order; V2 valid bpb for the language. For the dropped
   features the detection rate by the dataset label shows whether the model still writes them unasked.
-- Threshold: a gap ratio change larger than two standard errors (about ±0.05 for dialogue, bad ending, moral; ±0.12
-  for twist) counts as a change.
+- Threshold: first two standard errors over stories on one seed (about ±0.05 for dialogue, bad ending, moral;
+  ±0.12 for twist); since ADR-033 three seeds per run and the ADR-033 rule.
 
 ## Results
 
-Seed 0 (preliminary, one seed; ADR-033 requires three). Run 2, `runs/sft-umolt32-ds-noFC-120M`: 120M window tokens, 48 minutes. Metrics on the same 2,000 clean "write" pairs
-as run 1; the gap ratio (model gap / dataset gap) with its standard error.
+Three seeds (ADR-033): seeds 0, 1, 2 of both runs; at seed k both runs see the same data order and the same 2,000
+stories. Gap ratio (model gap / dataset gap) as mean ± std over seeds; "SE" is the standard error of the mean over
+stories. A difference counts when it is larger than both two standard deviations over seeds (the larger of the two
+runs) and two standard errors over stories.
 
-| Feature | requested | run 1, full | run 2, full | run 1, studio | run 2, studio |
-|---|---|---|---|---|---|
-| Dialogue | 823 | 0.87 ± 0.02 | 0.89 ± 0.02 | 0.84 ± 0.02 | 0.86 ± 0.02 |
-| BadEnding | 208 | 0.83 ± 0.03 | 0.80 ± 0.03 | 0.57 ± 0.04 | **0.67** ± 0.04 |
-| MoralValue | 185 | 0.93 ± 0.03 | 0.97 ± 0.03 | 0.87 ± 0.04 | 0.85 ± 0.05 |
-| Twist | 80 | 0.41 ± 0.07 | 0.33 ± 0.07 | 0.85 ± 0.06 | **0.99** ± 0.05 |
+| Feature | order | run 1 (all six) | run 2 (no F, C) | difference | threshold | counts |
+|---|---|---|---|---|---|---|
+| Dialogue | full | 0.87 ± 0.01 | 0.86 ± 0.03 | −0.01 | 0.05 | no |
+| BadEnding | full | 0.82 ± 0.02 | 0.82 ± 0.01 | −0.01 | 0.05 | no |
+| MoralValue | full | 0.96 ± 0.03 | 0.95 ± 0.01 | −0.01 | 0.06 | no |
+| Twist | full | 0.45 ± 0.11 | 0.43 ± 0.14 | −0.02 | 0.27 | no |
+| Dialogue | studio | 0.86 ± 0.05 | 0.87 ± 0.01 | +0.01 | 0.11 | no |
+| BadEnding | studio | 0.63 ± 0.05 | 0.66 ± 0.05 | +0.03 | 0.10 | no |
+| MoralValue | studio | 0.92 ± 0.04 | 0.89 ± 0.04 | −0.03 | 0.09 | no |
+| Twist | studio | 0.91 ± 0.08 | 1.00 ± 0.04 | +0.09 | 0.16 | no |
+
+Requests per seed: dialogue 823 / 869 / 841, bad ending 208 / 204 / 206, moral 185 / 199 / 179, twist 80 / 76 / 70.
 
 | Metric | run 1, full | run 2, full | run 1, studio | run 2, studio |
 |---|---|---|---|---|
-| words found | 74.9% | 75.3% | 80.6% | 80.6% |
-| all words at once | 40.9% | 41.9% | 50.6% | 50.2% |
-| ended itself | 99.4% | 99.0% | 99.8% | 99.4% |
+| words found | 75.1 ± 0.4% | 75.2 ± 0.3% | 80.6 ± 0.6% | 81.7 ± 1.1% |
+| all words at once | 41.6 ± 0.9% | 41.4 ± 0.6% | 50.8 ± 1.0% | 52.7 ± 2.2% |
+| ended itself | 99.3 ± 0.1% | 99.2 ± 0.2% | 99.7 ± 0.1% | 99.4 ± 0.1% |
 
-Answer bpb (clean): write 0.3804 → 0.3808, summarize 0.3626 → 0.3618. V2 valid bpb 0.4931 → 0.4975.
-
-The dropped features, detection rate when the dataset's story had the feature / when it did not (run 2):
-
-| Feature | full order | studio order |
+| bpb | run 1 | run 2 |
 |---|---|---|
-| Foreshadowing (183 labelled) | 42/33 | 26/31 |
-| Conflict (200 labelled) | 66/52 | 28/27 |
+| answer, write (clean) | 0.3804 ± 0.0001 | 0.3806 ± 0.0002 |
+| answer, summarize (clean) | 0.3620 ± 0.0007 | 0.3619 ± 0.0002 |
+| V2 valid | 0.4915 ± 0.0028 | 0.4929 ± 0.0052 |
 
-- With the plot in the order nothing changes beyond the threshold: every difference is within two standard errors.
-- In the studio order two features gain beyond the threshold: bad ending 0.57 → 0.67 (+0.10) and twist 0.85 → 0.99
-  (+0.14). Nothing loses. The studio order is the one the product sends, so the drop helps where it matters.
-- The words, the ending and the answer bpb do not move: the two tokens took no measurable share of the language.
-- Without their tokens the model no longer writes the two features on its own in the studio order (the rates do not
-  depend on the label); with the plot it still follows a little of what the plot describes.
-- V2 valid +0.0044: small, within what the instruction stage already costs (ADR-031); not explained here.
+The two features themselves, run 1 (requested) and run 2 (detection rate when the dataset's story had the feature /
+when it did not):
+
+| Feature | run 1, full | run 1, studio | run 2, full | run 2, studio |
+|---|---|---|---|---|
+| Foreshadowing | 0.65 ± 0.04 | 0.51 ± 0.06 | 43/33% | 28/31% |
+| Conflict | 0.64 ± 0.07 | 0.33 ± 0.13 | 67/50% | 27/28% |
+
+- Nothing counts. The two seed-0 gains in the studio order shrink on three seeds: bad ending +0.10 → +0.03, twist
+  +0.14 → +0.09. Run 1 at seed 0 was its worst seed in both (0.57 and 0.85; seeds 1 and 2 gave 0.67 / 0.64 and
+  1.00 / 0.87). This is the failure ADR-033 was written for.
+- Twist in the studio order is the closest call: run 2 is ahead at every seed (+0.14, +0.05, +0.09). Taken as paired
+  differences (std 0.04) it would sit at the edge of the story threshold (0.09 against 0.09); by the rule as written it
+  does not count. Moral in the studio order goes the other way at every seed (−0.02 to −0.04), far inside the story
+  threshold.
+- The words, the ending, the answer bpb and V2 valid do not move. The V2 +0.0044 of seed 0 is noise: the spread over
+  seeds is 0.003 to 0.005.
+- Foreshadowing and conflict stay weak in run 1 on three seeds (0.33 to 0.65), conflict in the studio order the
+  weakest of all, with the widest spread. In run 2 the model no longer writes them on its own in the studio order.
 
 ## Decision
 
-Preliminary, on seed 0 (to be confirmed on three seeds): foreshadowing and conflict leave the orders; run 2 (`runs/sft-umolt32-ds-noFC-120M`) becomes the reference
-instruction model. The studio and the board page offer four features: dialogue, bad ending, moral, twist. The capacity
-hypothesis holds weakly: the gains are in the studio order only, and modest.
+Accepted as a product decision, not as a quality gain: foreshadowing and conflict leave the orders. On three seeds the
+drop neither helps nor hurts the other four features, the words or the language; the capacity hypothesis does not
+hold. The reason left is the one in the context: a request the model follows half the time (conflict 0.33 in the
+studio order) is worse than no request. Run 2, seed 0 (`runs/sft-umolt32-ds-noFC-120M`) stays the reference
+instruction model; the studio and the board page offer four features: dialogue, bad ending, moral, twist.
 
 ## Consequences
 
-- The QAT branch (ADR-024) starts from run 2 on the same data, measured by the same 2,000-story metrics.
+- The QAT branch (ADR-024) starts from run 2 on the same data, three seeds per variant, measured by the same
+  2,000-story metrics.
 - Tokens 4108 and 4109 stay reserved and untrained; the studio must not send them.
-- Field dropout (ADR-031) is still open for the studio order: bad ending is at 0.67 there against 0.80 with the plot.
+- Field dropout (ADR-031) is still open for the studio order: bad ending is at 0.66 there against 0.82 with the plot,
+  on three seeds.
+- Twist in the studio order (run 2 ahead at every seed) is not a result; if it matters later, more seeds decide it.
 
 ## Data and commits
 
-- Scripts: `scripts/prepare_instruct.py` (`--drop-features`), `scripts/instruct_eval.py` (`features_all`), `scripts/sft2.sh`
-- Commits: fd91385 (data option, eval, run chain), 7ee0a21 (results)
+- Scripts: `scripts/prepare_instruct.py` (`--drop-features`), `scripts/instruct_eval.py` (`features_all`), `scripts/sft2.sh`, `scripts/sft_seeds.sh`
+- Runs: `runs/sft-umolt32-ds-120M{,-s1,-s2}`, `runs/sft-umolt32-ds-noFC-120M{,-s1,-s2}`
+- Commits: fd91385 (data option, eval, run chain), 7ee0a21 (seed-0 results), PENDING (three seeds)

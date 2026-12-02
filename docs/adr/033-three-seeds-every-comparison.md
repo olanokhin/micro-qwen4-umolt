@@ -37,7 +37,11 @@ the mean over three seeds with its spread is the honest number, and it is what g
 
 ## Results
 
-First application: ADR-032, seeds 1 and 2 of both runs (`scripts/sft_seeds.sh`), running.
+First application: ADR-032, seeds 1 and 2 of both instruction runs (`scripts/sft_seeds.sh`, 5 hours for four runs).
+The one-seed verdict flipped. On seed 0 two studio-order features gained beyond the story threshold (bad ending
++0.10, twist +0.14); on three seeds they are +0.03 and +0.09, and nothing counts. Run 1 happened to have its worst
+seed at 0. The spread over training seeds is 0.01 to 0.05 for the frequent features and 0.04 to 0.14 for twist
+(70 to 80 requests), often larger than the standard error over stories, which confirms the hypothesis.
 
 ## Decision
 
@@ -55,4 +59,4 @@ decision depends on them.
 
 - Scripts: `scripts/sft_seeds.sh`
 - Runs and logs: `runs/sft-umolt32-ds-120M-s{1,2}`, `runs/sft-umolt32-ds-noFC-120M-s{1,2}`, `runs/sft_seeds.chain.log`
-- Commits: 0af9d43 (decision, seeds chain)
+- Commits: 0af9d43 (decision, seeds chain), PENDING (first application)
