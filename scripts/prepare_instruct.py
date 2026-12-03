@@ -25,6 +25,10 @@ service tokens stay reserved, never seen. valid.jsonl keeps the dataset's labels
 --field-dropout P (ADR-034): in the training write pairs the plot and the sentence are each left out with probability
 P, independently, from a fixed data seed; words and features always stay, so some orders look like the studio's.
 Summarize pairs and the valid file are unchanged.
+
+--drop-fields plot,sentence (ADR-035): the named fields are left out of every write order, train and valid.
+--tasks write (ADR-035): only these tasks are kept, train and valid. A write pair left with no field at all stays, with
+an empty order (a free story).
 """
 import argparse, hashlib, json, re, shutil, sys, time
 from pathlib import Path
@@ -102,6 +106,8 @@ def from_fields(doc):
 
 DROP = set()
 FD = {"p": 0.0, "rng": np.random.default_rng(34)}
+FIELDS_OFF = set()
+TASKS = {"write", "summarize"}
 
 
 def kept(feats):
@@ -111,6 +117,8 @@ def kept(feats):
 def encode(pairs, tok, dropout=False):
     """-> list of (ids, answer start) for each pair; ids = [EOT, USER, ..., ASSISTANT, answer...]."""
     texts = []
+    if FIELDS_OFF:
+        pairs = [dict(p, **{f: None for f in FIELDS_OFF}) if p["task"] == "write" else p for p in pairs]
     if dropout and FD["p"] > 0:
         pairs = [dict(p, plot=None if FD["rng"].random() < FD["p"] else p["plot"],
                       sentence=None if FD["rng"].random() < FD["p"] else p["sentence"]) if p["task"] == "write" else p
@@ -144,11 +152,17 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--limit", type=int, default=0, help="first N training records (a quick check)")
     ap.add_argument("--drop-features", default="", help="features left out of the orders, e.g. Foreshadowing,Conflict")
+    ap.add_argument("--drop-fields", default="", help="write-order fields left out everywhere: plot, sentence")
+    ap.add_argument("--tasks", default="write,summarize", help="tasks kept, train and valid")
     ap.add_argument("--field-dropout", type=float, default=0.0, help="training write pairs: plot and sentence each left out with this probability")
     a = ap.parse_args()
     DROP.update(x for x in a.drop_features.split(",") if x)
     assert DROP <= set(FEATURE_TOK), DROP
     FD["p"] = a.field_dropout
+    FIELDS_OFF.update(x for x in a.drop_fields.split(",") if x)
+    assert FIELDS_OFF <= {"plot", "sentence"}, FIELDS_OFF
+    TASKS.clear(); TASKS.update(a.tasks.split(","))
+    assert TASKS and TASKS <= {"write", "summarize"}, TASKS
     t0 = time.time()
     a.out.mkdir(parents=True, exist_ok=True)
     tok = Tokenizer.from_file(str(a.base / "tokenizer.json"))
@@ -190,6 +204,8 @@ def main():
                 n_bad += 1; continue
             if key(p["story"]) in v2_valid:
                 n_leak += 1; continue
+            if p["task"] not in TASKS:
+                continue
             by_task[p["task"]] += 1
             batch.append(p)
             if len(batch) == 20000:
@@ -215,7 +231,7 @@ def main():
     # official valid, whole file; clean = the story is not in V2 train
     docs = [d for d in VALID.read_text(encoding="utf-8").split(EOT_S) if d.strip()]
     vp = [(i, from_fields(d)) for i, d in enumerate(docs)]
-    vp = [(i, p) for i, p in vp if p]
+    vp = [(i, p) for i, p in vp if p and p["task"] in TASKS]
     nv = n_clean = 0
     with open(a.out / "valid.jsonl", "w") as f:
         for (i, p), (ids, qa) in zip(vp, encode([p for _, p in vp], tok)):
@@ -233,7 +249,7 @@ def main():
 
     meta = {"dataset": "TinyStoriesInstruct, official train / valid; pairs whose story is in TinyStories V2 valid "
                        "dropped from train (ADR-029)", "vocab_text": 4096, "eot_id": 0, "model_vocab": 4128,
-            "service_tokens": T, "dropped_features": sorted(DROP), "field_dropout": FD["p"], "window": WIN, "train_records": n_rec, "train_dropped_v2_valid": n_leak,
+            "service_tokens": T, "dropped_features": sorted(DROP), "field_dropout": FD["p"], "dropped_fields": sorted(FIELDS_OFF), "tasks": sorted(TASKS), "window": WIN, "train_records": n_rec, "train_dropped_v2_valid": n_leak,
             "train_unparsed": n_bad, "train_too_long": n_long, "train_pairs": n_pairs, "train_pairs_by_task_before_length_filter": by_task,
             "train_tokens": n_tok, "train_answer_tokens": int(ans_tok), "windows": int(n_win),
             "valid_records": len(docs), "valid_pairs": nv, "valid_clean": n_clean}

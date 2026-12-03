@@ -9,7 +9,11 @@ base never saw (`clean`, ADR-029).
 2. Generation from the order, sampling as the studio (temperature 0.6, top-k 40, min-p 0.02), at most --max-new tokens,
    one pass per token (Model.step, as the board). Two kinds of order:
    - full: the order of the dataset pair (words, features, plot, sentence: the fields it has);
-   - studio: only the words and the features, as the studio and the board page send it.
+   - studio: only the words and the features, as the studio and the board page send it;
+   - sentence: the words, the features and the dataset's sentence when the pair has one (ADR-035); the sentence found
+     verbatim in the story is measured (all, and five words or fewer).
+   --pick-from another valid.jsonl: the pool and the picks are taken from it and matched by record ("i"), so a dataset
+   with other fields or tasks is measured on the same stories as its control (ADR-035).
    Measured, no crutches (no word bonus, no automaton, no penalty):
    - words: share of the requested words found in the story (the word or a longer form), all of them at once, and the
      chance level: the words of ANOTHER pair counted in this story;
@@ -92,6 +96,21 @@ def generate(model, order, rng, max_new):
     return out, False
 
 
+def norm(s):
+    return " ".join(re.sub(r"[^a-z' ]+", " ", s.lower()).split())
+
+
+def sentence_ids(d, T):
+    """The sentence field's tokens of the pair's order, or []."""
+    ids, qa = d["ids"], d["answer_start"]
+    if T["SENTENCE"] not in ids[:qa]:
+        return []
+    i = ids.index(T["SENTENCE"]) + 1; j = i
+    while j < qa and ids[j] < T["USER"]:
+        j += 1
+    return ids[i:j]
+
+
 def has(word, text):
     return re.search(r"\b" + re.escape(word.lower()), text.lower()) is not None
 
@@ -118,6 +137,7 @@ def main():
     ap.add_argument("--max-new", type=int, default=320)
     ap.add_argument("--kinds", default="studio,full")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--pick-from", type=Path, default=None, help="valid.jsonl that sets the pool and the picks")
     ap.add_argument("--out", type=Path, default=None)
     a = ap.parse_args()
     t0 = time.time()
@@ -132,17 +152,24 @@ def main():
 
     for task in ("write", "summarize"):
         clean = [d for d in valid if d["task"] == task and d["clean"]][: a.bpb_pairs]
+        if not clean or not a.bpb_pairs:
+            continue
         res[f"answer_bpb_{task}_clean"] = round(answer_bpb(model, clean), 4)
         print(f"answer bpb {task} (clean, {len(clean)} pairs): {res[f'answer_bpb_{task}_clean']}", flush=True)
 
-    pool = [d for d in valid if d["task"] == "write" and d["clean"] and (d["words"] or d.get("features_all", d["features"]))]
+    src = [json.loads(l) for l in open(a.pick_from)] if a.pick_from else valid
+    pool = [d for d in src if d["task"] == "write" and d["clean"] and (d["words"] or d.get("features_all", d["features"]))]
     rng = np.random.default_rng(a.seed)
     pick = [pool[i] for i in rng.permutation(len(pool))[: a.n]]
+    if a.pick_from:
+        by_i = {d["i"]: d for d in valid}
+        pick = [by_i[d["i"]] for d in pick]
     for kind in a.kinds.split(","):
         W = A = C = tot = E = 0
         hits = {f: [0, 0, 0, 0] for f in FEATS}          # detected when asked, asked, detected when not asked, not asked
         lab = {f: [0, 0, 0, 0] for f in FEATS}           # the same by the dataset's label
         lengths = []
+        S = [0, 0, 0, 0]                                 # sentence found, asked; the same for five words or fewer
         for j, d in enumerate(pick):
             if kind == "full":
                 order = d["ids"][: d["answer_start"]]
@@ -152,10 +179,16 @@ def main():
                     order += [T["WORDS"]] + tok.encode(" " + " ".join(d["words"])).ids
                 if d["features"]:
                     order += [T["FEATURES"]] + [T[FEAT_TOK[f]] for f in d["features"]]
+                sent = sentence_ids(d, T) if kind == "sentence" else []
+                if sent:
+                    order += [T["SENTENCE"]] + sent
                 order.append(T["ASSISTANT"])
             out, ended = generate(model, order, np.random.default_rng(1000 * a.seed + j), a.max_new)
             text = tok.decode(out)
             lengths.append(len(out)); E += ended
+            if kind == "sentence" and sent:
+                sn = norm(tok.decode(sent)); ok = sn in norm(text); short = len(sn.split()) <= 5
+                S[0] += ok; S[1] += 1; S[2] += ok and short; S[3] += short
             if d["words"]:
                 hit = [has(w, text) for w in d["words"]]
                 W += sum(hit); A += all(hit); tot += len(hit)
@@ -173,6 +206,9 @@ def main():
         r = {"stories": len(pick), "words_found": round(W / max(tot, 1), 4), "all_words": round(A / max(n_w, 1), 4),
              "words_chance": round(C / max(tot, 1), 4), "ended_itself": round(E / len(pick), 4),
              "mean_length": round(float(np.mean(lengths)), 1), "features": {}}
+        if kind == "sentence":
+            r.update({"sentences": S[1], "sentence_found": round(S[0] / max(S[1], 1), 4),
+                      "short_sentences": S[3], "short_sentence_found": round(S[2] / max(S[3], 1), 4)})
         for f in FEATS:
             da, na, dn, nn = hits[f]
             r["features"][f] = {"asked": na, "detected_when_asked": round(da / max(na, 1), 4),
