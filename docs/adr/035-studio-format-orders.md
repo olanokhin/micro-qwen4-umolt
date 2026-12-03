@@ -70,4 +70,4 @@ Pending.
 
 - Scripts: `scripts/prepare_instruct.py` (`--drop-fields`, `--tasks`), `scripts/instruct_eval.py` (`--pick-from`, the
   sentence order), `scripts/sft_studio.sh`
-- Commits: PENDING
+- Commits: 8dedc8d (decision, data and eval options, seeds chain)
