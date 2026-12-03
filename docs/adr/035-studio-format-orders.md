@@ -1,6 +1,6 @@
 # ADR-035. Orders in the studio's format: three words and four switches
 
-- **Status:** proposed (step 1, three seeds running)
+- **Status:** rejected (step 1, three seeds: bad ending and the language gain, the words and dialogue lose)
 - **Date:** 2026-12-03
 - **Decided by:** the author ("keep only the words and the features as switches"; the empty orders and the two steps approved; translated from Russian)
 - **Links:** builds on ADR-031, ADR-032, ADR-033, ADR-034
@@ -63,18 +63,57 @@ The control on the sentence order (words, features and the dataset's sentence, n
 `scripts/sft_studio.sh` before the sentence was withdrawn): the sentence is found verbatim in 16.2%, 17.1% and 16.2% of
 the stories that asked for one (616, 568, 576 stories), 23 to 33% for sentences of five words or fewer.
 
-Step 1: running.
+Step 1, three seeds each (ADR-033); at seed k both runs on the same data order seed and the same 2,000 stories,
+studio order (words and features). Gap ratio as mean ± std over seeds; threshold as in ADR-033.
+
+| Feature | control | words and features | difference | per seed | threshold | counts |
+|---|---|---|---|---|---|---|
+| Dialogue | 0.87 ± 0.01 | **0.80** ± 0.01 | **−0.07** | −0.07, −0.06, −0.08 | 0.04 | **loss** |
+| BadEnding | 0.66 ± 0.05 | **0.82** ± 0.03 | **+0.16** | +0.14, +0.19, +0.16 | 0.09 | **gain** |
+| MoralValue | 0.89 ± 0.04 | 0.93 ± 0.02 | +0.04 | +0.10, +0.00, +0.02 | 0.08 | no |
+| Twist | 1.00 ± 0.04 | 0.90 ± 0.05 | −0.10 | −0.04, −0.13, −0.12 | 0.11 | no (lower at every seed) |
+
+| Metric | dataset stories | control | words and features | difference | threshold |
+|---|---|---|---|---|---|
+| words found | 97.9% | 81.7 ± 1.1% | **72.9** ± 0.8% | **−8.9 points** | 2.1 |
+| all words at once | 93.8% | 52.7 ± 2.2% | **36.5** ± 1.3% | **−16.2 points** | 4.4 |
+| ended itself | | 99.4 ± 0.1% | 99.8 ± 0.2% | +0.3 points | 0.3 |
+| mean length, tokens | 177 | 164 | 181 | +17 | |
+
+| bpb | control | words and features |
+|---|---|---|
+| V2 valid | 0.4929 ± 0.0052 | **0.4493** ± 0.0008 |
+
+The dataset column is the dataset's own stories for the same picks (the three seeds agree within 0.2 points).
+
+- Bad ending gains beyond the threshold, as predicted: 0.66 → 0.82, its with-plot value, higher at every seed.
+- The words lose far beyond the threshold, as much as with field dropout (ADR-034: 73.4% and 37.6%): leaving the plot
+  out of half of the orders cost as much as leaving it out of all of them. Training with the plot makes the model use
+  the words better even when the plot is absent at generation. Not explained here.
+- Dialogue loses beyond the threshold (0.87 → 0.80); twist is lower at every seed, just under the threshold.
+- The language gains most of any instruction run so far: V2 valid 0.4929 → 0.4493, the stage's cost over the base
+  (0.4201) falls from +17% to +7%.
+- Data: the set has 346M train tokens (1.69M pairs, 737K windows) against 574M for the control; 120M window tokens are
+  about a third of it.
 
 ## Decision
 
-Pending.
+Rejected by the criterion set before the run: the words lose beyond the threshold (all words at once −16 points), and
+dialogue loses too. Step 2 (the whole set) is not run. Run 2 of ADR-032 stays the reference instruction model.
 
 ## Consequences
 
-Pending.
+- Two runs now say the same: orders without the plot in training cost the words about 16 points of "all words at
+  once", whatever the share. The gains (bad ending, language) come with that cost every time.
+- All measurements here are without the studio's word bonus. The studio adds it, so the product's word gap between the
+  two models is not known; measuring both with the bonus is a possible next fork and needs the author's decision.
+- The language gain (+7% over the base against +17%) is the largest so far and is a reason to look again at a format
+  without the plot if the word loss can be closed.
 
 ## Data and commits
 
 - Scripts: `scripts/prepare_instruct.py` (`--drop-fields`, `--tasks`), `scripts/instruct_eval.py` (`--pick-from`, the
   sentence order), `scripts/sft_studio.sh` (the withdrawn version; only its control measurement ran), `scripts/sft_wf.sh`
+- Runs: `runs/sft-umolt32-wf-120M-s{0,1,2}`, `runs/sft_wf.chain.log`; data `instruct-v4096-w512-wf` (HDD master, SSD
+  working copy)
 - Commits: 8dedc8d (first version, data and eval options), d2896d1 (words and features only)
