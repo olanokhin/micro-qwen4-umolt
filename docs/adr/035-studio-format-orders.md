@@ -77,4 +77,4 @@ Pending.
 
 - Scripts: `scripts/prepare_instruct.py` (`--drop-fields`, `--tasks`), `scripts/instruct_eval.py` (`--pick-from`, the
   sentence order), `scripts/sft_studio.sh` (the withdrawn version; only its control measurement ran), `scripts/sft_wf.sh`
-- Commits: 8dedc8d (first version, data and eval options), PENDING (words and features only)
+- Commits: 8dedc8d (first version, data and eval options), d2896d1 (words and features only)
