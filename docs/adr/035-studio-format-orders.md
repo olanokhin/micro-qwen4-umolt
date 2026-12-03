@@ -2,12 +2,9 @@
 
 - **Status:** proposed (three seeds running)
 - **Date:** 2026-12-03
-- **Decided by:** the author ("drop the plot and the summarization, keep words, features and the sentence", translated
-  from Russian)
+- **Decided by:** the author ("drop the plot and the summarization, keep words, features and the sentence", translated from Russian)
 - **Links:** builds on ADR-031, ADR-032, ADR-033, ADR-034
-- **Branches:** dataset orders with the plot and the summarize task (control, run 2 of ADR-032); **orders of the
-  studio's fields only: words, the four features, the sentence; no plot, no summarize task (chosen)**; a plot field in
-  the studio (rejected by the author: free text, no control over length or words, and it can contradict the features)
+- **Branches:** dataset orders with the plot and the summarize task (control, run 2 of ADR-032); **studio fields only: words, the four features, the sentence; no plot, no summarize task (chosen)**; a plot field in the studio (rejected by the author: free text, no control over length or words, it can contradict the features)
 - **Plan section:** `docs/plan.md`, starting rules 4
 
 ## Context

@@ -108,7 +108,7 @@ flowchart TD
   A033["<b>ADR-033</b> Every comparison on three seeds<br/>· one seed and a threshold from the seed noise (ADR-013, control)<br/>✓ every variant on 3 seeds, mean ± std"]
   A034["<b>ADR-034</b> Field dropout for the studio order<br/>· orders with every field the dataset pair has (control, run 2 of ADR-032)<br/>✓ plot and sentence each left out at random, half of the time"]
   class A034 old
-  A035["<b>ADR-035</b> Orders in the studio's format: words, features, sentence<br/>· dataset orders with the plot and the summarize task (control, run 2 of ADR-032)<br/>· orders of the"]
+  A035["<b>ADR-035</b> Orders in the studio's format: words, features, sentence<br/>· dataset orders with the plot and the summarize task (control, run 2 of ADR-032)<br/>· studio fields only: words, the four features, the sentence<br/>✓ no plot, no summarize task<br/>· a plot field in the studio (rejected by the author: free text, no control over length or words, it can contradict the features)"]
   class A035 open
   A002 --> A003
   A003 --> A004
@@ -191,5 +191,5 @@ flowchart TD
 - [ADR-032](032-drop-weak-features.md) Drop the weak features from the orders (2026-12-02, accepted (three seeds, ADR-033)): chosen foreshadowing and conflict dropped; against: all six features (control, run 1), twist dropped too; builds on ADR-030, ADR-031, ADR-033
 - [ADR-033](033-three-seeds-every-comparison.md) Every comparison on three seeds (2026-12-02, accepted): chosen every variant on 3 seeds, mean ± std; against: one seed and a threshold from the seed noise (ADR-013, control); builds on ADR-013
 - [ADR-034](034-field-dropout.md) Field dropout for the studio order (2026-12-02, rejected (three seeds: bad ending gains, twist and the words lose)): chosen plot and sentence each left out at random, half of the time; against: orders with every field the dataset pair has (control, run 2 of ADR-032); builds on ADR-031, ADR-032, ADR-033
-- [ADR-035](035-studio-format-orders.md) Orders in the studio's format: words, features, sentence (2026-12-03, proposed (three seeds running)); against: dataset orders with the plot and the summarize task (control, run 2 of ADR-032), orders of the; builds on ADR-031, ADR-032, ADR-033, ADR-034
+- [ADR-035](035-studio-format-orders.md) Orders in the studio's format: words, features, sentence (2026-12-03, proposed (three seeds running)): chosen no plot, no summarize task; against: dataset orders with the plot and the summarize task (control, run 2 of ADR-032), studio fields only: words, the four features, the sentence, a plot field in the studio (rejected by the author: free text, no control over length or words, it can contradict the features); builds on ADR-031, ADR-032, ADR-033, ADR-034
 <!-- /tree -->
