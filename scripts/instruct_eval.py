@@ -80,7 +80,35 @@ def sample(logits, rng, temp=0.6, topk=40, minp=0.02):
     return int(idx[rng.choice(len(idx), p=p)])
 
 
-def generate(model, order, rng, max_new):
+class WordBonus:
+    """The studio's bonus for the ordered words (tensorlupa engine/microqwen.c, mq_wb_step; studio defaults base 2,
+    tau 100, start 0.5; without the FSM of word forms): every word not yet in the text gets a bonus on its next piece,
+    growing with the words already used and with the tokens since the last new word."""
+
+    def __init__(self, words, tok, base=2.0, tau=100.0, start=0.5, maxw=3):
+        self.words = [w.lower() for w in words][:maxw]
+        self.seq = [tok.encode(" " + w).ids for w in self.words]
+        self.base, self.tau, self.u0 = base, tau, start * (maxw - len(self.words))
+        self.prev, self.since = -1, 0
+
+    def __call__(self, lg, text, gen):
+        left = [i for i, w in enumerate(self.words) if not has(w, text)]
+        used = len(self.words) - len(left)
+        b = self.base * (used + self.u0 + 1)
+        if used != self.prev:
+            self.prev, self.since = used, len(gen)
+        if self.tau > 0:
+            b *= 1 + (len(gen) - self.since) / self.tau
+        for i in left:
+            sq, j = self.seq[i], 0
+            for k in range(min(len(sq) - 1, len(gen)), 0, -1):
+                if gen[len(gen) - k:] == sq[:k]:
+                    j = k; break
+            lg[sq[j]] += b
+        return lg
+
+
+def generate(model, order, rng, max_new, bonus=None, tok=None):
     caches = [dict() for _ in model.layers]
     lg = None
     for pos, t in enumerate(order):
@@ -88,7 +116,10 @@ def generate(model, order, rng, max_new):
     out, pos = [], len(order)
     while len(out) < max_new and pos < WIN:
         mx.eval(lg)
-        t = sample(np.array(lg, np.float32), rng)
+        lgn = np.array(lg, np.float32)
+        if bonus is not None:
+            lgn = bonus(lgn, tok.decode(out), out)
+        t = sample(lgn, rng)
         if t == 0:
             return out, True
         out.append(t)
@@ -183,7 +214,8 @@ def main():
                 if sent:
                     order += [T["SENTENCE"]] + sent
                 order.append(T["ASSISTANT"])
-            out, ended = generate(model, order, np.random.default_rng(1000 * a.seed + j), a.max_new)
+            bonus = WordBonus(d["words"], tok) if kind == "studio-bonus" and d["words"] else None
+            out, ended = generate(model, order, np.random.default_rng(1000 * a.seed + j), a.max_new, bonus, tok)
             text = tok.decode(out)
             lengths.append(len(out)); E += ended
             if kind == "sentence" and sent:

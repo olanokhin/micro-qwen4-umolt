@@ -68,6 +68,18 @@ class Windows:
         return x, y, positions(x), mask
 
 
+class Replay:
+    """Instruction batches with replay (ADR-036): k of the batch's windows come from the base pretraining data (full
+    loss on the whole window), the rest from --data as before; both streams are seeded, so the seeds stay paired."""
+
+    def __init__(self, main, replay):
+        self.main, self.replay = main, replay
+
+    def next(self):
+        a, b = self.main.next(), self.replay.next()
+        return tuple(np.concatenate([u, v]) for u, v in zip(a, b))
+
+
 def positions(x):
     """Position of every token inside its story: 0 at each <|endoftext|> (id 0)."""
     ar = np.arange(x.shape[1])[None]
@@ -166,6 +178,8 @@ def main():
     ap.add_argument("--init-service", action="store_true",
                     help="service-token embeddings start from the mean of their names' text tokens (meta.json of --data)")
     ap.add_argument("--v2-valid", type=Path, default=None, help="a base data dir: its V2 held-out bpb at the end")
+    ap.add_argument("--replay", type=Path, default=None, help="base data dir (train.bin) mixed into every batch")
+    ap.add_argument("--replay-windows", type=int, default=0, help="windows of every batch taken from --replay")
     ap.add_argument("--dtype", choices=["float32", "bfloat16"], default="bfloat16",
                     help="forward/backward precision; master weights and AdamW are always fp32")
     a = ap.parse_args()
@@ -271,7 +285,11 @@ def main():
         for o, r in zip(opt.optimizers, lr_ratio):
             o.learning_rate = v * r
 
-    data = Prefetch(Windows(a.data, a.batch, a.seed, a.answer_only))
+    if a.replay and a.replay_windows:
+        data = Prefetch(Replay(Windows(a.data, a.batch - a.replay_windows, a.seed, a.answer_only),
+                               Windows(a.replay, a.replay_windows, 1000 + a.seed)))
+    else:
+        data = Prefetch(Windows(a.data, a.batch, a.seed, a.answer_only))
     eval_fn = make_eval_fn(model)
     vdocs, fdocs = load_valid(a.data, a.eval_docs), load_valid(a.data, a.final_docs)
     meta = json.loads((a.data / "meta.json").read_text())
