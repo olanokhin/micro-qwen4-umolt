@@ -621,6 +621,9 @@ static void attn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t, const floa
     float *kk = h + H * 2 * hd, *vv = kk + G * hd;
     if (cross) { matmul(m, m->xkv, &L->mem_kv, m->zmem); kk = m->xkv; vv = kk + G * hd; }
     PROF_ADD(MQ4P_MAT, *t);
+#ifdef MQ_TRACE
+    if (mq4_trace) memcpy(mq4_trace->v_out + (size_t)g_tl * G * hd, vv, (size_t)G * hd * 4);
+#endif
     kv_store(m, L, pos, kk, vv, L->k_norm, cs, sn);
     int nd = depth ? m->n_depth : 0, GD = G * hd;
     float scale = 1.0f / sqrtf((float)hd);
