@@ -2,7 +2,7 @@
 // print text, in one flat file that the firmware copies from the "model" flash partition into PSRAM and uses in place.
 //
 // Layout (little endian, every tensor at a 16-byte aligned offset from the start):
-//   "MQ4W", int32 version 4, int32 total bytes, int32 offset of the extras,
+//   "MQ4W", int32 version 4 (W4R matrices; version 5: W8 matrices, int8 [out][in], for the browser studio), int32 total bytes, int32 offset of the extras,
 //   int32 config [vocab dim layers inter nk nv dk dv conv_k heads kv_heads hd rot max_pos n_exp top_k exp_inter
 //   shared_inter norm_topk ng_n ng_order[4] ng_rows[4] ng_heads ng_dim ng_layer ng_pad ng_sqrt ng_conv loops loop_mode loop_exit],
 //   f32 [theta eps], int32 full[32] (bits 0-1 layer kind 0 GDN 1 attention 2 decoder, bit 2 memory reader, bit 3 MoDA writer),
@@ -13,7 +13,8 @@
 //   from its own flash partition and the firmware sets ng_tab_q or mq4_ng_read;
 //   extras (written by scripts/pack_mq4w.py): int32 n, int32 off[n+1], bytes (the text of every token id),
 //   int32 prompts, then per prompt int32 len and the ids, then int32 len and the ids of the reference tokens and
-//   int32 [len] the MLX argmax after each (from scripts/export_mq4.py).
+//   int32 [len] the MLX argmax after each (from scripts/export_mq4.py); studio images (pack_mq4w.py --studio) then
+//   int32 n and n uint16 triples: the BPE merges (left id, right id, merged id) by rank.
 #pragma once
 #include <stdio.h>
 #include "mq4.h"
@@ -22,6 +23,7 @@ typedef struct {
     int n_str; const int32_t *str_off; const uint8_t *str;   // token texts
     int n_prompts; const int32_t *prompt_len; const int32_t *prompt[8];
     int n_ref; const int32_t *ref, *ref_argmax;
+    int n_merges; const uint16_t *merges;                    // studio images: BPE merges (left, right, merged) by rank
 } MQ4Extras;
 
 // Points m's weights into img (len bytes, 16-aligned; it must outlive m); small arrays (experts) with alloc.

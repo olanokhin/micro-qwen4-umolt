@@ -1,11 +1,19 @@
 // micro-qwen4 decode engine (see mq4.h). The int8 and W4R PIE kernels and the int8 KV attention come from
 // micro-qwen3 (esp/microqwen.c); the Gated DeltaNet step, the conv, the gates and partial RoPE are new.
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200112L   // posix_memalign under -std=c11 (the studio build)
+#endif
 #include "mq4.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 uint64_t mq4_prof_us[MQ4P_N];
+#ifdef MQ_TRACE
+MQ4Trace *mq4_trace = NULL;
+static int g_tl;                 // the layer being traced
+static float *g_tr_p;            // attend_q8 writes this head's attention weights here (NULL: not traced)
+#endif
 uint64_t (*mq4_now_us)(void) = NULL;
 int mq4_pie = 1;
 int mq4_pie_rows = 1;
@@ -121,6 +129,10 @@ static void matmul_pre(float *y, const MQ4Mat *W, const float *x, const int8_t *
             for (int i = 0; i < W->in; i++) acc += r[i] * x[i];
             y[o] = acc;
         }
+        return;
+    }
+    if (W->bits == 8) {
+        for (int o = 0; o < W->out; o++) y[o] = (float)dot_s8(W->q8 + (size_t)o * W->in, xq, W->in) * W->s[o] * sx;
         return;
     }
     int G = W->in / 32;
@@ -478,6 +490,9 @@ static void gdn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t) {
         float beta = sigm(b[hv]);
         float g = pos == 0 ? -60.0f : -expf(L->A_log[hv]) * softplus(ga[hv] + L->dt_bias[hv]);
         float a = expf(g);
+#ifdef MQ_TRACE
+        if (mq4_trace) { mq4_trace->gdn_beta[g_tl * c->nv + hv] = beta; mq4_trace->gdn_decay[g_tl * c->nv + hv] = a; }
+#endif
         const float *qh = q + (hv / rep) * c->dk, *kh = k + (hv / rep) * c->dk;
         float *o = m->gdn_out + hv * c->dv;
         size_t off = (size_t)hv * c->dk * c->dv;
@@ -498,6 +513,13 @@ static void gdn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t) {
         rmsnorm(o, o, L->gnorm, c->dv, c->eps);
         for (int j = 0; j < c->dv; j++) o[j] *= sigm(z[hv * c->dv + j]);
     }
+#ifdef MQ_TRACE
+    if (mq4_trace) {
+        memcpy(mq4_trace->gdn_out + (size_t)g_tl * vd, m->gdn_out, (size_t)vd * 4);
+        if (m->state_fmt == MQ4_STATE_F32)
+            memcpy(mq4_trace->gdn_state + (size_t)g_tl * c->nv * c->dk * c->dv, L->S, (size_t)c->nv * c->dk * c->dv * 4);
+    }
+#endif
     PROF_ADD(MQ4P_GDN, *t);
     matmul(m, m->y, &L->mix_out, m->gdn_out);
     PROF_ADD(MQ4P_MAT, *t);
@@ -534,6 +556,9 @@ static void attend_q8(float *out, const float *qh, const int8_t *kq, const float
     for (int t = 0; t <= pos; t++) { scores[t] = fexp(scores[t] - mx); sum += scores[t]; }
     for (int w = 0; w < nd; w++) { sd[w] = fexp(sd[w] - mx); sum += sd[w]; }
     float inv = 1.0f / sum;
+#ifdef MQ_TRACE
+    if (g_tr_p) for (int t = 0; t <= pos; t++) g_tr_p[t] = scores[t] * inv;
+#endif
     for (int t = 0; t <= pos; t++) scores[t] *= inv * vs[(size_t)t * sstride];
     int Lp = (pos + 16) & ~15;
     float sw = quant_s8(wq, scores, pos + 1);
@@ -605,11 +630,18 @@ static void attn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t, const floa
         rope(qh, c->rot, cs, sn);
         int g = hh / (H / G);
         float *o = m->att + hh * hd;
+#ifdef MQ_TRACE
+        g_tr_p = mq4_trace ? mq4_trace->attn_p + ((size_t)g_tl * H + hh) * c->max_pos : NULL;
+#endif
         attend_q8(o, qh, L->kq + (size_t)g * hd, L->ks + g, L->vT + (size_t)g * hd * c->max_pos, L->vs + g, m->qq,
                   m->wq, m->scores, pos, hd, G * hd, G, c->max_pos, scale,
                   m->depth + g * hd, m->depth + GD + g * hd, nd, 2 * GD);
         for (int i = 0; i < hd; i++) o[i] *= sigm(gate[i]);
     }
+#ifdef MQ_TRACE
+    g_tr_p = NULL;
+    if (mq4_trace) memcpy(mq4_trace->head_out + (size_t)g_tl * H * hd, m->att, (size_t)H * hd * 4);
+#endif
     PROF_ADD(MQ4P_ATTN, *t);
     matmul(m, m->y, &L->mix_out, m->att);
     PROF_ADD(MQ4P_MAT, *t);
@@ -657,6 +689,12 @@ static void moe_mlp(MQ4Model *m, MQ4Layer *L, uint64_t *t) {
     if (mq4_moe_force0 && !(used[0] & 1)) pick[K - 1] = 0;
     for (int j = 0; j < K; j++) { w[j] = p[pick[j]] / tot; ws += w[j]; }
     if (!c->norm_topk) ws = 1.0f;
+#ifdef MQ_TRACE
+    if (mq4_trace) {
+        for (int e = 0; e < E; e++) mq4_trace->router_p[g_tl * E + e] = p[e] / tot;
+        for (int j = 0; j < K; j++) { mq4_trace->pick[g_tl * K + j] = pick[j]; mq4_trace->pick_w[g_tl * K + j] = w[j] / ws; }
+    }
+#endif
     for (int i = 0; i < d; i++) m->y[i] = 0;
     PROF_ADD(MQ4P_OTHER, *t);
     for (int j = 0; j < K; j++) {
@@ -671,6 +709,9 @@ static void moe_mlp(MQ4Model *m, MQ4Layer *L, uint64_t *t) {
         float g = 0;
         for (int i = 0; i < d; i++) g += L->sh_gate[i] * m->xn[i];
         g = sigm(g);
+#ifdef MQ_TRACE
+        if (mq4_trace) mq4_trace->shared_g[g_tl] = g;
+#endif
         ffn(m, m->ey, &L->sh_gu, &L->sh_down, m->xq2, sum, sx, t);
         for (int i = 0; i < d; i++) m->y[i] += g * m->ey[i];
         PROF_ADD(MQ4P_OTHER, *t);
@@ -748,6 +789,10 @@ float *mq4_step(MQ4Model *m, int token, int pos) {
             uint8_t bb = er[g * 16 + (j & 15)];
             m->x[i] = (float)((j < 16 ? (bb & 15) : (bb >> 4)) - 8) * sc;
         }
+    } else if (m->emb.bits == 8) {
+        const int8_t *er = m->emb.q8 + (size_t)token * d;
+        float sc = m->emb.s[token];
+        for (int i = 0; i < d; i++) m->x[i] = (float)er[i] * sc;
     } else memcpy(m->x, m->emb.f + (size_t)token * d, d * 4);
     float cs[32], sn[32];
     for (int i = 0; i < c->rot / 2; i++) {
@@ -763,6 +808,10 @@ float *mq4_step(MQ4Model *m, int token, int pos) {
     for (int l = 0; l < c->layers; l++) {
         MQ4Layer *L = r ? &m->loopL[(r - 1) * c->layers + l] : &m->L[l];
         if (c->ng_n && l == c->ng_layer) { ngram_step(m, token, pos); PROF_ADD(MQ4P_NGRAM, t); }
+#ifdef MQ_TRACE
+        g_tl = l;
+        if (mq4_trace && r == 0) memcpy(mq4_trace->resid + (size_t)l * d, m->x, d * 4);
+#endif
         rmsnorm(m->xn, m->x, L->in_norm, d, c->eps);
         PROF_ADD(MQ4P_OTHER, t);
         int depth = m->n_depth && c->full[l] == 1 && c->reader[l];
@@ -778,6 +827,9 @@ float *mq4_step(MQ4Model *m, int token, int pos) {
         }
         if (c->full[l]) attn_step(m, L, pos, &t, cs, sn, c->full[l] == 2, depth);
         else gdn_step(m, L, pos, &t);
+#ifdef MQ_TRACE
+        if (mq4_trace && r == 0) memcpy(mq4_trace->mix_out + (size_t)l * d, m->y, d * 4);
+#endif
         for (int i = 0; i < d; i++) m->x[i] += m->y[i];
         rmsnorm(m->xn, m->x, L->post_norm, d, c->eps);
         PROF_ADD(MQ4P_OTHER, t);
@@ -790,12 +842,24 @@ float *mq4_step(MQ4Model *m, int token, int pos) {
             matmul(m, m->y, &L->down, m->hb);
             PROF_ADD(MQ4P_MAT, t);
         }
+#ifdef MQ_TRACE
+        if (mq4_trace && r == 0) memcpy(mq4_trace->mlp_out + (size_t)l * d, m->y, d * 4);
+#endif
         for (int i = 0; i < d; i++) m->x[i] += m->y[i];
         if (m->zmem && c->loop_mode == 0 && l + 1 == c->loop_exit) rmsnorm(m->zmem, m->x, m->mem_norm, d, c->eps);
     }
+#ifdef MQ_TRACE
+    if (mq4_trace && r == 0) memcpy(mq4_trace->resid + (size_t)c->layers * d, m->x, d * 4);
+#endif
     rmsnorm(m->xn, m->x, m->final_norm, d, c->eps);
     PROF_ADD(MQ4P_OTHER, t);
     }
+#ifdef MQ_TRACE
+    if (mq4_trace) {
+        memcpy(mq4_trace->final_norm, m->xn, d * 4);
+        if (m->zmem) memcpy(mq4_trace->mem, c->loop_exit >= 0 ? m->zmem : m->xn, d * 4);
+    }
+#endif
     if (c->loops > 1 && c->loop_mode == 0) {           // this token's memory for the tokens after it
         for (int l = 0; l < c->layers; l++) {
             const float *src = c->loop_exit >= 0 ? m->zmem : m->xn;
@@ -808,3 +872,10 @@ float *mq4_step(MQ4Model *m, int token, int pos) {
     PROF_ADD(MQ4P_HEAD, t);
     return m->logits;
 }
+
+#ifdef MQ_TRACE
+void mq4_project(MQ4Model *m, const float *x, float *out) {
+    rmsnorm(m->ey, x, m->final_norm, m->c.dim, m->c.eps);
+    matmul(m, out, &m->emb, m->ey);
+}
+#endif

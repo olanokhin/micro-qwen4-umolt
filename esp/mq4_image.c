@@ -2,10 +2,11 @@
 #include <string.h>
 #include "mq4_image.h"
 
-#define VER 4
+#define VER 4            // W4R matrices (the board)
+#define VER_W8 5         // the same layout with W8 matrices: int8 [out][in] then f32 row scales (the browser studio)
 #define HDR_INTS 37
 
-typedef struct { FILE *f; const uint8_t *img; size_t len, off; int err; } W;
+typedef struct { FILE *f; const uint8_t *img; size_t len, off; int err, bits; } W;
 
 static void pad(W *w) {
     size_t a = (w->off + 15) & ~(size_t)15;
@@ -24,9 +25,11 @@ static const void *blob(W *w, const void *src, size_t n) {
 }
 static void vec(W *w, const float **v, size_t n) { const void *p = blob(w, *v, n * 4); if (!w->f) *v = p; }
 static void mat(W *w, MQ4Mat *M, int out, int in) {
-    if (!w->f) { memset(M, 0, sizeof *M); M->out = out; M->in = in; M->bits = 4; }
-    const void *q = blob(w, M->q4, (size_t)out * in / 2), *s = blob(w, M->s, (size_t)out * 4);
-    if (!w->f) { M->q4 = q; M->s = s; }
+    if (!w->f) { memset(M, 0, sizeof *M); M->out = out; M->in = in; M->bits = w->bits; }
+    int w8 = w->bits == 8;
+    const void *q = w8 ? blob(w, M->q8, (size_t)out * in) : blob(w, M->q4, (size_t)out * in / 2);
+    const void *s = blob(w, M->s, (size_t)out * 4);
+    if (!w->f) { if (w8) M->q8 = q; else M->q4 = q; M->s = s; }
 }
 
 static int walk(W *w, MQ4Model *m, void *(*alloc)(size_t)) {
@@ -85,7 +88,8 @@ static int walk(W *w, MQ4Model *m, void *(*alloc)(size_t)) {
 
 int mq4_image_write(const MQ4Model *m, FILE *f) {
     const MQ4Config *c = &m->c;
-    int32_t h[4 + HDR_INTS] = {0, VER, 0, 0, c->vocab, c->dim, c->layers, c->inter, c->nk, c->nv, c->dk, c->dv, c->conv_k,
+    int bits = m->emb.bits;                           // all matrices share the format of the embedding
+    int32_t h[4 + HDR_INTS] = {0, bits == 8 ? VER_W8 : VER, 0, 0, c->vocab, c->dim, c->layers, c->inter, c->nk, c->nv, c->dk, c->dv, c->conv_k,
                                c->heads, c->kv_heads, c->hd, c->rot, c->max_pos, c->n_exp, c->top_k, c->exp_inter,
                                c->shared_inter, c->norm_topk, c->ng_n, c->ng_order[0], c->ng_order[1], c->ng_order[2],
                                c->ng_order[3], c->ng_rows[0], c->ng_rows[1], c->ng_rows[2], c->ng_rows[3], c->ng_heads,
@@ -96,7 +100,7 @@ int mq4_image_write(const MQ4Model *m, FILE *f) {
     int32_t full[MQ4_MAXL];                           // bits 0-1: layer kind, bit 2: memory reader, bit 3: MoDA writer
     for (int l = 0; l < MQ4_MAXL; l++) full[l] = c->full[l] | c->reader[l] << 2 | c->writer[l] << 3;
     fwrite(h, 4, 4 + HDR_INTS, f); fwrite(fl, 4, 2, f); fwrite(full, 4, MQ4_MAXL, f);
-    W w = {.f = f, .off = (4 + HDR_INTS + 2 + MQ4_MAXL) * 4};
+    W w = {.f = f, .off = (4 + HDR_INTS + 2 + MQ4_MAXL) * 4, .bits = bits};
     int rc = walk(&w, (MQ4Model *)m, NULL);
     int32_t end = (int32_t)w.off;                     // total and extras offset: the model part only, for now
     fseek(f, 8, SEEK_SET); fwrite(&end, 4, 1, f); fwrite(&end, 4, 1, f); fseek(f, 0, SEEK_END);
@@ -106,7 +110,7 @@ int mq4_image_write(const MQ4Model *m, FILE *f) {
 int mq4_image_load(MQ4Model *m, const uint8_t *img, size_t len, MQ4Extras *x, void *(*alloc)(size_t)) {
     if (len < 16 || memcmp(img, "MQ4W", 4)) return -1;
     const int32_t *h = (const int32_t *)img;
-    if (h[1] != VER) return -2;
+    if (h[1] != VER && h[1] != VER_W8) return -2;
     if ((size_t)h[2] > len) return -3;
     len = h[2];
     memset(m, 0, sizeof *m);
@@ -123,7 +127,7 @@ int mq4_image_load(MQ4Model *m, const uint8_t *img, size_t len, MQ4Extras *x, vo
     const float *fl = (const float *)(g + HDR_INTS); c->theta = fl[0]; c->eps = fl[1];
     const int32_t *full = (const int32_t *)(fl + 2);
     for (int l = 0; l < MQ4_MAXL; l++) { c->full[l] = full[l] & 3; c->reader[l] = full[l] >> 2 & 1; c->writer[l] = full[l] >> 3 & 1; }
-    W w = {.img = img, .len = len, .off = (4 + HDR_INTS + 2 + MQ4_MAXL) * 4};
+    W w = {.img = img, .len = len, .off = (4 + HDR_INTS + 2 + MQ4_MAXL) * 4, .bits = h[1] == VER_W8 ? 8 : 4};
     int rc = walk(&w, m, alloc);
     if (rc) return rc;
     memset(x, 0, sizeof *x);
@@ -136,6 +140,11 @@ int mq4_image_load(MQ4Model *m, const uint8_t *img, size_t len, MQ4Extras *x, vo
     static int32_t plen[8]; x->prompt_len = plen;
     for (int i = 0; i < x->n_prompts; i++) { plen[i] = *e++; x->prompt[i] = e; e += plen[i]; }
     x->n_ref = *e++; x->ref = e; e += x->n_ref; x->ref_argmax = e;
+    e += x->n_ref;
+    if ((const uint8_t *)(e + 1) <= img + len) {      // studio images: the BPE merges
+        x->n_merges = *e++; x->merges = (const uint16_t *)e;
+        if ((const uint8_t *)(x->merges + 3 * (size_t)x->n_merges) > img + len) { x->n_merges = 0; x->merges = NULL; }
+    }
     return 0;
 }
 

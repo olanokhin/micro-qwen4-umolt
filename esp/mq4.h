@@ -1,6 +1,7 @@
 // micro-qwen4: one-token decode of the Qwen4-style hybrid (Gated DeltaNet + gated full attention) in plain C,
 // for the Mac (checks against MLX) and the ESP32-S3 (speed and memory on the board).
-// Weights: W4R (4-bit nibbles, one scale per row; the board format) or f32 (host checks). Activations are quantized
+// Weights: W4R (4-bit nibbles, one scale per row; the board format), W8 (int8, one scale per row; the browser studio)
+// or f32 (host checks). Activations are quantized
 // to int8 at the input of every W4R matrix (the PIE vector unit multiplies int8). Everything else is float32.
 // Same math as micro_qwen4/model.py Model.step (GatedDeltaNet.step, Attention.step).
 #pragma once
@@ -35,8 +36,9 @@ typedef struct {
 } MQ4Config;
 
 // y = W x, W: [out][in]. bits 4 (W4R): q4 [out][in/32][16] nibbles (u = q + 8; low nibbles are inputs 0..15 of a
-// group of 32, high nibbles 16..31), s [out] f32. bits 32: f [out][in].
-typedef struct { const float *f; const uint8_t *q4; const float *s; int out, in, bits; } MQ4Mat;
+// group of 32, high nibbles 16..31), s [out] f32. bits 8 (W8, the studio): q8 [out][in] int8 in [-127, 127], s [out].
+// bits 32: f [out][in].
+typedef struct { const float *f; const uint8_t *q4; const float *s; int out, in, bits; const int8_t *q8; } MQ4Mat;
 
 // F32: float state [nv][dk][dv]. I16: int16 [nv][dk][dv], float math per element (the first version, slow on the
 // board). Q16: int16 transposed [nv][dv][dk] with integer math per element and PIE dot products (the board format).
@@ -110,3 +112,28 @@ extern uint64_t (*mq4_now_us)(void);
 extern int mq4_pie;                      // board: 1 uses the PIE vector kernels (built with MQ_PIE)
 extern int mq4_moe_force0;               // board speed tests: expert 0 is always among the picked
 extern int mq4_pie_rows;                 // board: 1 uses the PIE Q16 state update (with mq4_pie)
+
+// Trace for the browser studio (builds with -DMQ_TRACE only; the board has none of this code): when mq4_trace is set,
+// mq4_step copies what happened at this token into it. L layers, d dim, H attention heads, E experts, K top_k.
+#ifdef MQ_TRACE
+typedef struct {
+    float *resid;      // [L+1][d]: residual stream before every layer and after the last
+    float *mix_out;    // [L][d]: the mixer's contribution (GDN or attention, after its out projection)
+    float *mlp_out;    // [L][d]: the MoE MLP's contribution
+    float *attn_p;     // [L][H][max_pos]: attention weights of this token over positions 0..pos (attention layers)
+    float *head_out;   // [L][H*hd]: gated head outputs before the out projection (attention layers)
+    float *gdn_beta;   // [L][nv]: write strength of every value head (GDN layers)
+    float *gdn_decay;  // [L][nv]: how much of the state it keeps, a = exp(g)
+    float *gdn_out;    // [L][nv*dv]: head outputs after the gated norm, before the out projection
+    float *gdn_state;  // [L][nv][dk][dv]: the state after this token (F32 state only)
+    float *router_p;   // [L][E]: router probabilities
+    int *pick;         // [L][K]: the experts picked, best first
+    float *pick_w;     // [L][K]: their weights in the sum
+    float *shared_g;   // [L]: the shared expert's gate
+    float *mem;        // [d]: this token's loop memory (the source the later tokens' decoder layers read)
+    float *final_norm; // [d]: input of the output layer
+} MQ4Trace;
+extern MQ4Trace *mq4_trace;
+// Logit lens: final RMSNorm + the output layer on any residual-stream vector (out: vocab numbers).
+void mq4_project(MQ4Model *m, const float *x, float *out);
+#endif

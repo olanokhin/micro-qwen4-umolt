@@ -116,6 +116,24 @@ MQ4Mat mq4_quant_w4r(const MQ4Mat *F) {
     return W;
 }
 
+MQ4Mat mq4_quant_w8(const MQ4Mat *F) {
+    MQ4Mat W = {0}; W.out = F->out; W.in = F->in; W.bits = 8;
+    int8_t *q = malloc((size_t)F->out * F->in); float *s = malloc((size_t)F->out * 4);
+    for (int o = 0; o < F->out; o++) {
+        const float *r = F->f + (size_t)o * F->in;
+        float amax = 0;
+        for (int i = 0; i < F->in; i++) if (fabsf(r[i]) > amax) amax = fabsf(r[i]);
+        float sc = amax / 127.0f + 1e-12f;
+        s[o] = sc;
+        for (int i = 0; i < F->in; i++) {
+            int t = (int)lrintf(r[i] / sc);
+            q[(size_t)o * F->in + i] = (int8_t)(t > 127 ? 127 : t < -127 ? -127 : t);
+        }
+    }
+    W.q8 = q; W.s = s;
+    return W;
+}
+
 size_t mq4_weight_bytes(const MQ4Model *m) {
     size_t n = 0;
     const MQ4Mat *mats[4];

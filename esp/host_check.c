@@ -1,11 +1,12 @@
 // Host check of the engine against MLX: loads a file from scripts/export_mq4.py and runs the reference tokens.
 //   ./host_check model.f32            f32 weights, f32 and int16 state: logits must match Model.step closely
-//   ./host_check model.f32 w4r        the same with W4R weights (quantized here): close, not exact
+//   ./host_check model.f32 w4r        the same with W4R weights (quantized here): close, not exact; w8: W8 (studio)
 //   ./host_check bench                random W4R layouts, tok/s on this Mac (sanity of the board bench code)
-//   ./host_check model.f32 gen f32|w4r N TEMP SEED id...   continue the prompt ids by N tokens (TEMP 0: greedy),
+//   ./host_check model.f32 gen f32|w4r|w8 N TEMP SEED id...   continue the prompt ids by N tokens (TEMP 0: greedy),
 //                                     prints the ids; stops at <|endoftext|> (id 0). scripts/gen_host.py decodes.
-//   ./host_check model.f32 pack out.part   the model part of the board image (W4R), scripts/pack_mq4w.py adds the rest
-//   ./host_check model.f32 bpb f32|w4r docs.bin K J   nats and bytes over the stories K, K+J, K+2J, ... of docs.bin
+//   ./host_check model.f32 pack out.part   the model part of the board image (W4R), scripts/pack_mq4w.py adds the rest;
+//                                     pack8: the studio image (W8 matrices, image version 5)
+//   ./host_check model.f32 bpb f32|w4r|w8 docs.bin K J   nats and bytes over the stories K, K+J, K+2J, ... of docs.bin
 //                                     (scripts/bpb_host.py: the board math over the held-out set, in parallel)
 //   ./host_check image.bin img N      the board image as the firmware runs it: reference argmax vs MLX, then N greedy
 //                                     tokens for every prompt (text and ids)
@@ -23,7 +24,13 @@ static const void *take(size_t n) { if (boff + n > blen) { fprintf(stderr, "file
 static const float *vec(size_t n) { return take(n * 4); }
 static MQ4Mat mat(int out, int in) { MQ4Mat W = {0}; W.out = out; W.in = in; W.bits = 32; W.f = vec((size_t)out * in); return W; }
 
+// Weight format of the host runs: 0 f32 as exported, 4 W4R (the board), 8 W8 (the studio); argument "w4r" or "w8".
+static int g_bits;
+static MQ4Mat quant(const MQ4Mat *F) { return g_bits == 8 ? mq4_quant_w8(F) : mq4_quant_w4r(F); }
+static int wfmt(const char *a) { return !strcmp(a, "w4r") ? 4 : !strcmp(a, "w8") ? 8 : 0; }
+
 static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks, const float **ref) {
+    g_bits = w4r;                                      // 0 f32, 4 W4R, 8 W8 (the router is int8 in both)
     FILE *f = fopen(path, "rb"); if (!f) return -1;
     fseek(f, 0, SEEK_END); blen = ftell(f); fseek(f, 0, SEEK_SET);
     buf = malloc(blen); if (fread(buf, 1, blen, f) != blen) return -1; fclose(f); boff = 0;
@@ -62,7 +69,7 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
             L->q_norm = vec(c->hd); L->k_norm = vec(c->hd);
             L->mix_out = mat(d, c->heads * c->hd);
             L->mem_kv = mat(2 * c->kv_heads * c->hd, d);
-            if (w4r) L->mem_kv = mq4_quant_w4r(&L->mem_kv);
+            if (w4r) L->mem_kv = quant(&L->mem_kv);
         } else if (c->full[l]) {
             L->mix_in = mat(c->heads * c->hd * 2 + 2 * c->kv_heads * c->hd, d);
             L->q_norm = vec(c->hd); L->k_norm = vec(c->hd);
@@ -79,8 +86,8 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
             for (int e = 0; e < E; e++) { L->e_gu[e] = mat(2 * c->exp_inter, d); L->e_down[e] = mat(d, c->exp_inter); }
             if (c->shared_inter) { L->sh_gu = mat(2 * c->shared_inter, d); L->sh_down = mat(d, c->shared_inter); L->sh_gate = vec(d); }
             if (w4r) {
-                for (int e = 0; e < E; e++) { L->e_gu[e] = mq4_quant_w4r(&L->e_gu[e]); L->e_down[e] = mq4_quant_w4r(&L->e_down[e]); }
-                if (c->shared_inter) { L->sh_gu = mq4_quant_w4r(&L->sh_gu); L->sh_down = mq4_quant_w4r(&L->sh_down); }
+                for (int e = 0; e < E; e++) { L->e_gu[e] = quant(&L->e_gu[e]); L->e_down[e] = quant(&L->e_down[e]); }
+                if (c->shared_inter) { L->sh_gu = quant(&L->sh_gu); L->sh_down = quant(&L->sh_down); }
                 int8_t *rq = malloc((size_t)E * d); float *rs = malloc(E * 4);     // the board router: int8 rows
                 for (int e = 0; e < E; e++) {
                     const float *r = L->router_f + (size_t)e * d; float amax = 0;
@@ -94,8 +101,8 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
             L->gate_up = mat(2 * c->inter, d); L->down = mat(d, c->inter);
         }
         if (w4r) {
-            L->mix_in = mq4_quant_w4r(&L->mix_in); L->mix_out = mq4_quant_w4r(&L->mix_out);
-            if (!c->n_exp) { L->gate_up = mq4_quant_w4r(&L->gate_up); L->down = mq4_quant_w4r(&L->down); }
+            L->mix_in = quant(&L->mix_in); L->mix_out = quant(&L->mix_out);
+            if (!c->n_exp) { L->gate_up = quant(&L->gate_up); L->down = quant(&L->down); }
         }
     }
     if (c->ng_n) {
@@ -105,7 +112,7 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
         m->ng_key = mat(d, W); m->ng_value = mat(d, W); m->ng_hnorm = vec(d); m->ng_knorm = vec(d);
         if (c->ng_conv) { m->ng_cnorm = vec(d); m->ng_conv_w = vec((size_t)d * c->ng_conv); }
         if (w4r) {                                     // the board table: int8, a scale per table and column
-            m->ng_key = mq4_quant_w4r(&m->ng_key); m->ng_value = mq4_quant_w4r(&m->ng_value);
+            m->ng_key = quant(&m->ng_key); m->ng_value = quant(&m->ng_value);
             mq4_quant_ngram(m);
         }
     }
@@ -114,20 +121,20 @@ static int load(MQ4Model *m, const char *path, int w4r, int *n, const int **toks
             MQ4Layer *L = &m->L[l];
             if (c->full[l]) {
                 L->mem_kv = mat(2 * c->kv_heads * c->hd, d); L->mem_k_norm = vec(c->hd);
-                if (w4r) L->mem_kv = mq4_quant_w4r(&L->mem_kv);
+                if (w4r) L->mem_kv = quant(&L->mem_kv);
             } else {
                 L->gmem_in = mat(kd + vd + 2 * c->nv, d); L->gmem_A_log = vec(c->nv); L->gmem_dt_bias = vec(c->nv);
-                if (w4r) L->gmem_in = mq4_quant_w4r(&L->gmem_in);
+                if (w4r) L->gmem_in = quant(&L->gmem_in);
             }
         }
     for (int l = 0; l < c->layers; l++)
         if (c->writer[l]) {
             MQ4Layer *L = &m->L[l];
             L->depth_kv = mat(2 * c->kv_heads * c->hd, d); L->depth_k_norm = vec(c->hd);
-            if (w4r) L->depth_kv = mq4_quant_w4r(&L->depth_kv);
+            if (w4r) L->depth_kv = quant(&L->depth_kv);
         }
     if (c->loop_mode == 0 && c->loop_exit >= 0) m->mem_norm = vec(d);
-    if (w4r) m->emb = mq4_quant_w4r(&m->emb);
+    if (w4r) m->emb = quant(&m->emb);
     *n = *(const int32_t *)take(4); *toks = take((size_t)*n * 4); *ref = vec((size_t)*n * c->vocab);
     return 0;
 }
@@ -153,7 +160,7 @@ static int check(const char *path, int w4r) {
             agree += argmax(lg, m.c.vocab) == argmax(r, m.c.vocab);
         }
         printf("%s %s state %s: %d tokens, mean relative error %.2e, max |diff| %.3g, argmax agrees %d/%d\n", path,
-               w4r ? "W4R" : "f32", fmt == 2 ? "q16" : fmt ? "int16" : "f32", n, sum_rel / n, worst, agree, n);
+               w4r == 8 ? "W8" : w4r ? "W4R" : "f32", fmt == 2 ? "q16" : fmt ? "int16" : "f32", n, sum_rel / n, worst, agree, n);
         free(buf);
     }
     return 0;
@@ -268,9 +275,9 @@ static int img(const char *path, int N) {
 }
 
 int main(int argc, char **argv) {
-    if (argc >= 4 && !strcmp(argv[2], "pack")) {
+    if (argc >= 4 && (!strcmp(argv[2], "pack") || !strcmp(argv[2], "pack8"))) {
         MQ4Model m; int n; const int *toks; const float *ref;
-        if (load(&m, argv[1], 1, &n, &toks, &ref)) return 1;
+        if (load(&m, argv[1], argv[2][4] == '8' ? 8 : 4, &n, &toks, &ref)) return 1;
         FILE *f = fopen(argv[3], "wb+"); if (!f) return 1;
         int rc = mq4_image_write(&m, f); long sz = ftell(f); fclose(f);
         printf("%s: model part %.2f MB (rc %d)\n", argv[3], sz / 1e6, rc);
@@ -284,11 +291,11 @@ int main(int argc, char **argv) {
         }
         return rc != 0;
     }
-    if (argc >= 7 && !strcmp(argv[2], "bpb")) return bpb(argv[1], !strcmp(argv[3], "w4r"), argv[4], atoi(argv[5]), atoi(argv[6]));
+    if (argc >= 7 && !strcmp(argv[2], "bpb")) return bpb(argv[1], wfmt(argv[3]), argv[4], atoi(argv[5]), atoi(argv[6]));
     if (argc >= 4 && !strcmp(argv[2], "img")) return img(argv[1], atoi(argv[3]));
     if (argc >= 2 && !strcmp(argv[1], "bench")) return bench();
     if (argc >= 8 && !strcmp(argv[2], "gen"))
-        return gen(argv[1], !strcmp(argv[3], "w4r"), atoi(argv[4]), atof(argv[5]), atoi(argv[6]), argc - 7, argv + 7);
-    if (argc < 2) { fprintf(stderr, "usage: %s model.f32 [w4r] | bench\n", argv[0]); return 2; }
-    return check(argv[1], argc > 2 && !strcmp(argv[2], "w4r"));
+        return gen(argv[1], wfmt(argv[3]), atoi(argv[4]), atof(argv[5]), atoi(argv[6]), argc - 7, argv + 7);
+    if (argc < 2) { fprintf(stderr, "usage: %s model.f32 [w4r|w8] | bench\n", argv[0]); return 2; }
+    return check(argv[1], argc > 2 ? wfmt(argv[2]) : 0);
 }
