@@ -1,10 +1,10 @@
 # ADR-036. Replay of pretraining text in the instruction stage
 
-- **Status:** proposed: replay 3 of 32 waits for the author (fails the rule only on twist, a detector artifact); replay 10 of 32 out (the words lose)
+- **Status:** accepted: replay 3 of 32 (the author, 2026-12-06); replay 10 of 32 out (the words lose)
 - **Date:** 2026-12-05
 - **Decided by:** the author ("B: 10% and 30% + the bonus", translated from Russian), after a reply by Andrezza Medeiros on her pocketchat model
 - **Links:** builds on ADR-031, ADR-033, ADR-034, ADR-035
-- **Branches:** dataset orders without replay (control, run 2 of ADR-032); **replay, 3 of 32 windows (candidate, the author decides)**; replay, 10 of 32 windows (rejected: the words lose); orders without the plot (ADR-034, ADR-035, rejected: the words lose)
+- **Branches:** dataset orders without replay (control, run 2 of ADR-032); **replay, 3 of 32 windows (chosen)**; replay, 10 of 32 windows (rejected: the words lose); orders without the plot (ADR-034, ADR-035, rejected: the words lose)
 - **Plan section:** `docs/plan.md`, starting rules 4
 
 ## Context
@@ -114,16 +114,17 @@ switches work when on; "off" is softer with replay. The language reads about the
 
 Replay 10 of 32 is rejected: the words lose beyond the threshold (−10 points all words at once) and the dialogue
 switch fails at two seeds. Replay 3 of 32 fails the pre-set rule on twist alone, and that loss is shown above to be the
-detector's; the decision on it, and on whether the bonus results reopen ADR-035, is the author's, after the feature
-detectors are checked against labelled stories of these models.
+detector's. The author accepted replay 3 of 32 on 2026-12-06 ("Yes, to the studio", translated from Russian),
+after the reading of 20 orders above: `runs/sft-umolt32-rp3-120M-s0` is the studio model (8 bits, no QAT) and the base
+of the board model (ADR-037). ADR-035 stays closed; the feature detectors are not rebuilt for this decision.
 
 ## Consequences
 
 - The feature detectors of ADR-030 are not reliable on the models' stories for twist and bad ending, especially when
   the feature was not asked; a gap ratio that moves through its "not asked" half needs a reading of the stories before
   it decides anything.
-- Replay at rate 3 is the candidate for the instruction stage of the final base: the language cost falls to a quarter
-  for 0.002 bpb of the answers.
+- Replay at rate 3 is the instruction stage of the final model: the language cost falls to a quarter for 0.002 bpb of
+  the answers. The cost: "off" switches are softer (unasked dialogue more often).
 
 ## Data and commits
 
