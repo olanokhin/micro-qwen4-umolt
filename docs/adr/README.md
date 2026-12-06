@@ -61,7 +61,7 @@ ADR-026 on they are written when the fork appears.
 | [034](034-field-dropout.md) | Field dropout for the studio order | rejected | 2026-12-02 |
 | [035](035-studio-format-orders.md) | Orders in the studio's format: three words and four switches | rejected | 2026-12-03 |
 | [036](036-replay.md) | Replay of pretraining text in the instruction stage | proposed (rate 3 waits for the author, rate 10 out) | 2026-12-05 |
-| [037](037-qat-w4r.md) | Quantization-aware training of the instruction model for the board (W4R) | proposed | 2026-12-06 |
+| [037](037-qat-w4r.md) | Quantization-aware training of the instruction model for the board (W4R) | accepted | 2026-12-06 |
 
 <!-- tree -->
 ## Decision tree
@@ -115,7 +115,6 @@ flowchart TD
   A036["<b>ADR-036</b> Replay of pretraining text in the instruction stage<br/>· dataset orders without replay (control, run 2 of ADR-032)<br/>· replay, 3 of 32 windows (candidate, the author decides)<br/>· replay, 10 of 32 windows (rejected: the words lose)<br/>· orders without the plot (ADR-034, ADR-035, rejected: the words lose)"]
   class A036 open
   A037["<b>ADR-037</b> Quantization-aware training of the instruction model for the board (W4R)<br/>· no QAT (control: W4R of replay 3, seed 0, as trained)<br/>✓ QAT W4R, 30M tokens"]
-  class A037 open
   A002 --> A003
   A003 --> A004
   A005 --> A006
@@ -201,5 +200,5 @@ flowchart TD
 - [ADR-034](034-field-dropout.md) Field dropout for the studio order (2026-12-02, rejected (three seeds: bad ending gains, twist and the words lose)): chosen plot and sentence each left out at random, half of the time; against: orders with every field the dataset pair has (control, run 2 of ADR-032); builds on ADR-031, ADR-032, ADR-033
 - [ADR-035](035-studio-format-orders.md) Orders in the studio's format: three words and four switches (2026-12-03, rejected (step 1, three seeds: bad ending and the language gain, the words and dialogue lose)): chosen words and features only, no plot, no sentence, no summarize task; against: dataset orders with the plot, the sentence and the summarize task (control, run 2 of ADR-032), words, features and the sentence (first version of this ADR, withdrawn by the author before training), a plot field in the studio (rejected by the author: free text, no control over length or words, it can contradict the features); builds on ADR-031, ADR-032, ADR-033, ADR-034
 - [ADR-036](036-replay.md) Replay of pretraining text in the instruction stage (2026-12-05, proposed: replay 3 of 32 waits for the author (fails the rule only on twist, a detector artifact); replay 10 of 32 out (the words lose)); against: dataset orders without replay (control, run 2 of ADR-032), replay, 3 of 32 windows (candidate, the author decides), replay, 10 of 32 windows (rejected: the words lose), orders without the plot (ADR-034, ADR-035, rejected: the words lose); builds on ADR-031, ADR-033, ADR-034, ADR-035
-- [ADR-037](037-qat-w4r.md) Quantization-aware training of the instruction model for the board (W4R) (2026-12-06, proposed (one run, waiting for the measurement)): chosen QAT W4R, 30M tokens; against: no QAT (control: W4R of replay 3, seed 0, as trained); builds on ADR-024, ADR-026, ADR-036
+- [ADR-037](037-qat-w4r.md) Quantization-aware training of the instruction model for the board (W4R) (2026-12-06, accepted): chosen QAT W4R, 30M tokens; against: no QAT (control: W4R of replay 3, seed 0, as trained); builds on ADR-024, ADR-026, ADR-036
 <!-- /tree -->

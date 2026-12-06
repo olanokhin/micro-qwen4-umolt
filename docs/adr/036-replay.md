@@ -104,6 +104,12 @@ the stories that did not ask for the feature, the detector's weak side (reading 
 twist, 6 of them of words and features). The bonus in the eval has no word-form FSM, so it inserts base forms ("ran
 to the water and slip"), which the studio would inflect.
 
+A reading after the results (2026-12-06, `runs/samples_replay3_s0.md`, 20 new orders with the bonus, seed 0, replay 3
+against the control): asked features, replay 3 against the control, twist 4 of 4 against 1 to 2 of 4 (the control's
+twists are weak or missing), bad ending 3 of 4 against 4 of 4, moral 4 of 4 both, dialogue 9 of 9 both. Unasked,
+replay 3 adds dialogue in 3 of 4 orders without features (the control 2 of 4) and sometimes a moral or a twist. The
+switches work when on; "off" is softer with replay. The language reads about the same, replay 3 a little smoother.
+
 ## Decision
 
 Replay 10 of 32 is rejected: the words lose beyond the threshold (−10 points all words at once) and the dialogue
