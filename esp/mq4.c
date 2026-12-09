@@ -640,6 +640,10 @@ static void attn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t, const floa
                   m->wq, m->scores, pos, hd, G * hd, G, c->max_pos, scale,
                   m->depth + g * hd, m->depth + GD + g * hd, nd, 2 * GD);
         for (int i = 0; i < hd; i++) o[i] *= sigm(gate[i]);
+#ifdef MQ_TRACE
+        if (mq4_trace && mq4_trace->attn_gate)
+            for (int i = 0; i < hd; i++) mq4_trace->attn_gate[((size_t)g_tl * H + hh) * hd + i] = sigm(gate[i]);
+#endif
     }
 #ifdef MQ_TRACE
     g_tr_p = NULL;
