@@ -133,6 +133,9 @@ typedef struct {
     float *gdn_decay;  // [L][nv]: how much of the state it keeps, a = exp(g)
     float *gdn_out;    // [L][nv*dv]: head outputs after the gated norm, before the out projection
     float *gdn_state;  // [L][nv][dk][dv]: the state after this token (F32 state only)
+    float *gdn_k;      // [L][nk*dk]: the key written at this token, after the short conv and l2norm (GDN layers)
+    float *gdn_v;      // [L][nv*dv]: the value written at this token. With beta and decay they unroll the state:
+                       //   S_t = sum_j P_tj (beta_j k_j v_j^T), P_tj = M_t ... M_j+1, M_i = a_i (I - beta_i k_i k_i^T)
     float *router_p;   // [L][E]: router probabilities
     int *pick;         // [L][K]: the experts picked, best first
     float *pick_w;     // [L][K]: their weights in the sum

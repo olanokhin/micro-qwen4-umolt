@@ -516,6 +516,8 @@ static void gdn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t) {
 #ifdef MQ_TRACE
     if (mq4_trace) {
         memcpy(mq4_trace->gdn_out + (size_t)g_tl * vd, m->gdn_out, (size_t)vd * 4);
+        if (mq4_trace->gdn_k) memcpy(mq4_trace->gdn_k + (size_t)g_tl * kd, k, (size_t)kd * 4);
+        if (mq4_trace->gdn_v) memcpy(mq4_trace->gdn_v + (size_t)g_tl * vd, v, (size_t)vd * 4);
         if (m->state_fmt == MQ4_STATE_F32)
             memcpy(mq4_trace->gdn_state + (size_t)g_tl * c->nv * c->dk * c->dv, L->S, (size_t)c->nv * c->dk * c->dv * 4);
     }
