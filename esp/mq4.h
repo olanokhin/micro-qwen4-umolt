@@ -85,6 +85,11 @@ typedef struct {
     // loops: memory norm (loop_exit), memory source buffer [dim]; residual loops: layers of passes 1.. (weights
     // shared with L, own state), [(loops-1)·layers]
     const float *mem_norm; float *zmem; MQ4Layer *loopL;
+    // loop passes, MoLT-KV (the studio replays a story pass by pass, as in training, micro_qwen4/model.py
+    // forward_loops): loop_pass 0, generation: the memory of a token comes from its own pass; 1, the first loop: no
+    // memory, the readers keep the token's own key/value; 2 and on: the memory of token pos comes from loop_prev
+    // [pos][dim], the memory sources of the previous loop. Decoder layers read the source of this pass in every case.
+    int loop_pass; const float *loop_prev;
     float *depth, *xkv; int n_depth;     // MoDA: k and v of every writer at this token [writers][2·kvh·hd]; scratch
     // work buffers
     float *x, *xn, *y, *hb, *qkv, *att, *logits, *scores, *gdn_out, *kv, *delta, *ey;
