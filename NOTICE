@@ -1,0 +1,11 @@
+micro-qwen4-UMoLT
+Copyright 2026 Alex Anokhin
+
+This product includes software developed by Alex Anokhin (https://github.com/olanokhin).
+
+The hybrid layers follow Qwen3.8-Flash-Next (Qwen Team, Alibaba Cloud), whose code is in Hugging Face transformers
+as the experimental Qwen4; the loops follow the Mixture-of-Loops Transformer (Zhu et al., 2026). This project is not
+affiliated with Qwen or Alibaba Cloud. The weights are trained from scratch on TinyStories and TinyStoriesInstruct
+(Eldan and Li, 2023). TinyStories is released under CDLA-Sharing-1.0; the TinyStoriesInstruct page states no license.
+https://huggingface.co/datasets/roneneldan/TinyStories
+https://huggingface.co/datasets/roneneldan/TinyStoriesInstruct

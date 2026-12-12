@@ -28,3 +28,4 @@ managed_components/
 experiments/board-bench/layouts/sdkconfig
 experiments/board-bench/generate/sdkconfig
 experiments/board-bench/generate-wifi/sdkconfig
+/data
