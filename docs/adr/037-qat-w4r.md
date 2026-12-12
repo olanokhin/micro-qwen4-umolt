@@ -64,6 +64,35 @@ Q16 state) and the answer bpb in MLX with the weights rounded as W4R (activation
   longer run would not move the f32 side; the W4R side was measured only at the end.
 - Training took 12.2 minutes (30M tokens).
 
+### Orders, 3 seeds (added 2026-12-12)
+
+The order metrics of the studio evals (`scripts/instruct_eval.py`, 2,000 V2 held-out orders with words, sampled answers
+of up to 320 tokens) on the QAT model with the weights rounded as W4R (`--w4r`, the same `fake_quant` as training;
+activations in float), against replay 3 in f32, seeds 0, 1, 2. Mean ± half the range over the seeds:
+
+| % | replay 3, f32 | after QAT, W4R |
+|---|---|---|
+| without the word hint: words found | 78.86 ± 0.44 | 78.35 ± 0.61 |
+| without the word hint: all words | 46.32 ± 1.36 | 45.63 ± 1.09 |
+| without the word hint: ended by itself | 99.92 ± 0.07 | 99.83 ± 0.07 |
+| with the word hint: words found | 99.78 ± 0.08 | 99.88 ± 0.05 |
+| with the word hint: all words | 99.46 ± 0.15 | 99.67 ± 0.17 |
+| with the word hint: ended by itself | 99.87 ± 0.10 | 99.63 ± 0.15 |
+| dialogue, when asked | 92.86 ± 0.02 | 93.84 ± 0.30 |
+| bad ending, when asked | 60.55 ± 4.23 | 60.19 ± 3.12 |
+| moral, when asked | 60.47 ± 3.75 | 59.57 ± 6.45 |
+| twist, when asked | 95.11 ± 2.69 | 98.23 ± 0.69 |
+
+The feature rows are without the word hint. With it: dialogue 92.50 ± 0.52 and 93.28 ± 0.64, bad ending 67.64 ± 3.81
+and 64.23 ± 2.13, moral 64.85 ± 1.67 and 59.54 ± 3.25, twist 95.51 ± 1.61 and 97.31 ± 1.35.
+
+- The 4-bit board model keeps the words and the endings of the studio model: every difference is within the spread
+  of the seeds or about as large.
+- Features: the twist comes a little more often after QAT (98.2 against 95.1 without the hint). The moral with the
+  word hint comes less often (59.5 against 64.9), a drop larger than the spread of the seeds; without the hint the
+  moral is the same (59.6 against 60.5). Bad ending and dialogue stay within the spread.
+- The answer bpb in the same files repeats the table above (0.3922 and 0.3808 after QAT, W4R).
+
 ## Decision
 
 Accepted: the board gets `runs/sft-umolt32-rp3-qat-30M` in W4R. The studio keeps the model without QAT in 8 bits
@@ -75,9 +104,13 @@ Accepted: the board gets `runs/sft-umolt32-rp3-qat-30M` in W4R. The studio keeps
   the board release is built.
 - Not simulated in training: int8 activations, the int8 KV cache and the Q16 GDN state; the board-math V2 says their
   share is small (W4R board math 0.4467 against 0.4476 for f32).
-- The feature and word metrics were not rerun on the QAT model; the board release reads a sample of its stories.
+- The order metrics were measured on the QAT model in W4R (above); the board release still reads a sample of its
+  stories, and the board speed of this model is measured when the board is connected.
 
 ## Data
 
-- Scripts: `scripts/train.py` (`--qat w4r`, `fake_quant`), `scripts/qat.sh`, `scripts/export_mq4.py`, `scripts/bpb_host.py`
+- Scripts: `scripts/train.py` (`--qat w4r`), `micro_qwen4/quant.py` (`fake_quant`), `scripts/qat.sh`, `scripts/export_mq4.py`,
+  `scripts/bpb_host.py`, `scripts/instruct_eval.py` (`--w4r`), `scripts/qat_eval.sh`
 - Runs: `runs/sft-umolt32-rp3-qat-30M`; exports `build/mq4/rp3-s0.f32`, `build/mq4/rp3-qat.f32`
+- Order evals: `runs/sft-umolt32-rp3-qat-30M/instruct_eval_w4r_n2000_s{0,1,2}.json`;
+  `runs/sft-umolt32-rp3-120M-s0/instruct_eval_n2000.json` (seed 0) and `instruct_eval_n2000_s{1,2}.json`
