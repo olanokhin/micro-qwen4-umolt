@@ -32,6 +32,8 @@ from tokenizers import Tokenizer
 
 from micro_qwen4.model import Config, Model
 from micro_qwen4.ce_kernel import cross_entropy_rows
+from micro_qwen4.quant import fake_quant
+from mlx.utils import tree_map_with_path
 
 ROOT = Path(__file__).resolve().parent.parent
 FEATS = ["Dialogue", "BadEnding", "MoralValue", "Twist", "Foreshadowing", "Conflict"]
@@ -170,16 +172,19 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--pick-from", type=Path, default=None, help="valid.jsonl that sets the pool and the picks")
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--w4r", action="store_true", help="round the weights as the board does (W4R, router int8; ADR-037)")
     a = ap.parse_args()
     t0 = time.time()
     model, c = load_model(a.run)
+    if a.w4r:
+        model.update(tree_map_with_path(fake_quant, model.parameters()))
     meta = json.loads((a.data / "meta.json").read_text())
     T = meta["service_tokens"]
     tok = Tokenizer.from_file(str(a.data / "tokenizer.json"))
     det = Detectors(ROOT / "experiments/instruct-eval/features.npz")
     ref = json.loads((ROOT / "experiments/instruct-eval/features.json").read_text())
     valid = [json.loads(l) for l in open(a.data / "valid.jsonl")]
-    res = {"run": str(a.run), "seed": a.seed, "max_new": a.max_new}
+    res = {"run": str(a.run), "seed": a.seed, "max_new": a.max_new, "w4r": a.w4r}
 
     for task in ("write", "summarize"):
         clean = [d for d in valid if d["task"] == task and d["clean"]][: a.bpb_pairs]
