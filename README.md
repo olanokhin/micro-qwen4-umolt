@@ -29,7 +29,7 @@ layer; it was built, tested and taken out (ADR-023). In its place the model got 
 | context | 512 tokens |
 | training | 514M tokens of TinyStories V2 from scratch, then 120M tokens of TinyStoriesInstruct orders with 3 of 32 windows of replayed pretraining text |
 | in the browser | 8-bit weights, 15.6 MB |
-| on the board | 4-bit (W4R) after quantization-aware training, 8.0 MB; the base model writes 35.7 tokens per second on an ESP32-S3 microcontroller |
+| on the board | 4-bit (W4R) after quantization-aware training, 8.0 MB; it writes 35.6 tokens per second on one core of an ESP32-S3 microcontroller, 33.6 while streaming over Wi-Fi |
 
 ## How it was made
 

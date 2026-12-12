@@ -1,0 +1,23 @@
+
+=== micro-qwen4 generate with Wi-Fi
+[memory start] internal free 302 KB (largest block 224 KB), PSRAM 8189 KB
+model: 5 x 192, loops 2, layers GAGGC; state 159 KB SRAM, 0 KB PSRAM
+[memory after the model] internal free 93 KB (largest block 31 KB), PSRAM 380 KB
+
+[memory after Wi-Fi and the server] internal free 42 KB (largest block 27 KB), PSRAM 340 KB
+shared experts in SRAM: 0 layers, 0 KB (budget 100 KB, reserve 40 KB)
+[memory after the shared experts] internal free 42 KB (largest block 27 KB), PSRAM 340 KB
+the model runs on core 1; Wi-Fi, mDNS and the web server on core 0
+
+Wi-Fi: joined -> http://<ip>
+[memory Wi-Fi joined] internal free 42 KB (largest block 19 KB), PSRAM 339 KB
+reference: argmax agrees with MLX 39/48
+speed (Wi-Fi idle): 256 tokens after prompt 0 in 7.35 s: 34.8 tok/s; first ids: 431 439 259 399 12 402 283 259 392 498 403 342 14 342 504 266 714 1664 14 530 328 12 342 385
+profile (Wi-Fi idle), us per token: matrices 16706 GDN 1459 attention 1774 output 5613 other 2509 n-gram 0 loop memory 251
+ready for the web run: GET /api/generate
+speed (page streaming, batches of 50 ms): 256 tokens after prompt 0 in 7.62 s: 33.6 tok/s; first ids: 431 439 259 399 12 402 283 259 392 498 403 342 14 342 504 266 714 1664 14 530 328 12 342 385
+[web] stream sent in 128 events
+[memory after the web run] internal free 41 KB (largest block 19 KB), PSRAM 331 KB
+=== generate-wifi done
+
+[client on the Mac] {'done': 'data: {"n":256,"tps":33.58,"events":128}', 'tokens': 254, 'events': 128, 'seconds': 7.89672589302063, 'first_event': 0.27144908905029297}

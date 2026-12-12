@@ -93,6 +93,32 @@ and 64.23 ± 2.13, moral 64.85 ± 1.67 and 59.54 ± 3.25, twist 95.51 ± 1.61 an
   moral is the same (59.6 against 60.5). Bad ending and dialogue stay within the spread.
 - The answer bpb in the same files repeats the table above (0.3922 and 0.3808 after QAT, W4R).
 
+### The board (added 2026-12-12)
+
+The QAT model in W4R on the ESP32-S3 microcontroller, the firmwares of ADR-026 (`experiments/board-bench/generate`:
+one core, no Wi-Fi; `generate-wifi`: Wi-Fi in station mode, mDNS and the HTTP server on core 0, the model on core 1).
+The image `build/mq4/rp3-qat-orders.mq4w` is `scripts/pack_mq4w.py --orders`: its four prompts are studio orders
+(dragon cookie school; dog ball with dialogue; rain sad with a bad ending; share toy with a moral) instead of the
+story starts. Logs: `experiments/board-bench/generate-qat.log`, `generate-wifi-qat.log`.
+
+| | U-MoLT 3+2 base, W4R without QAT (ADR-026) | instruction model after QAT, W4R |
+|---|---|---|
+| tok/s, 256 greedy tokens, no Wi-Fi | 35.7 | 35.6 |
+| tok/s, the greedy answers to the four orders | | 35.5 to 35.7 |
+| tok/s, sampled (temperature 0.8) | 34.3 | 33.6 |
+| tok/s, Wi-Fi joined and idle | 35.1 | 34.8 |
+| tok/s, the Mac reads the token stream in 50 ms batches | 33.7 | 33.6 |
+| free SRAM after everything, with Wi-Fi | 44 KB | 41 KB |
+
+- The same architecture runs at the same speed: QAT changes only the weights.
+- Against the C engine on the Mac (`build/host_check image img 200`): the reference argmax agrees with MLX 39/48 on
+  both, the first 24 greedy ids of the speed run are equal. The greedy answers agree for the first 82 to 359
+  characters (one answer whole) and then part at a near tie. Builds of the Mac engine part among themselves the same
+  way (with `-ffp-contract` off, on or fast the first differing character of the first order moves from 206 to 359):
+  float rounding at the int8 edges, not a fault of the board.
+- All four board answers keep their order: the words, the dialogue in "dog ball", a sad ending in "rain sad", the
+  moral in "share toy". Greedy "rain sad" ends repeating one sentence; the studio and the board demo sample.
+
 ## Decision
 
 Accepted: the board gets `runs/sft-umolt32-rp3-qat-30M` in W4R. The studio keeps the model without QAT in 8 bits
@@ -104,8 +130,7 @@ Accepted: the board gets `runs/sft-umolt32-rp3-qat-30M` in W4R. The studio keeps
   the board release is built.
 - Not simulated in training: int8 activations, the int8 KV cache and the Q16 GDN state; the board-math V2 says their
   share is small (W4R board math 0.4467 against 0.4476 for f32).
-- The order metrics were measured on the QAT model in W4R (above); the board release still reads a sample of its
-  stories, and the board speed of this model is measured when the board is connected.
+- The order metrics and the board speed were measured on the QAT model in W4R (above).
 
 ## Data
 
@@ -114,3 +139,6 @@ Accepted: the board gets `runs/sft-umolt32-rp3-qat-30M` in W4R. The studio keeps
 - Runs: `runs/sft-umolt32-rp3-qat-30M`; exports `build/mq4/rp3-s0.f32`, `build/mq4/rp3-qat.f32`
 - Order evals: `runs/sft-umolt32-rp3-qat-30M/instruct_eval_w4r_n2000_s{0,1,2}.json`;
   `runs/sft-umolt32-rp3-120M-s0/instruct_eval_n2000.json` (seed 0) and `instruct_eval_n2000_s{1,2}.json`
+- Board: image `build/mq4/rp3-qat-orders.mq4w` (`scripts/pack_mq4w.py --orders`); logs
+  `experiments/board-bench/generate-qat.log`, `experiments/board-bench/generate-wifi-qat.log`;
+  `experiments/board-bench/generate/read_console.py`

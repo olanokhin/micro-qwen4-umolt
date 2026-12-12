@@ -19,6 +19,9 @@ import numpy as np
 from tokenizers import Tokenizer
 
 PROMPTS = ["Once upon a time", "Tom and his dog went to the park", "One day, a little bird", "The sun was hot and"]
+# --orders: the prompts are studio orders for the instruction model (words, then features), as scripts/instruct_eval.py
+# builds them: <|endoftext|> USER WORDS " w1 w2" FEATURES ... ASSISTANT. The first is the studio's default order.
+ORDERS = [("dragon cookie school", []), ("dog ball", ["DIALOGUE"]), ("rain sad", ["BAD_ENDING"]), ("share toy", ["MORAL"])]
 
 
 def byte_alphabet():
@@ -36,6 +39,7 @@ ap.add_argument("f32"); ap.add_argument("out")
 ap.add_argument("--data", default="data-hot/ts2-v4096-w512")
 ap.add_argument("--bin", default="build/host_check")
 ap.add_argument("--studio", action="store_true", help="W8 matrices and the BPE merges (the browser studio)")
+ap.add_argument("--orders", metavar="DATA", help="studio orders as the prompts; DATA has meta.json with service_tokens")
 a = ap.parse_args()
 
 subprocess.run([a.bin, a.f32, "pack8" if a.studio else "pack", a.out], check=True)
@@ -57,9 +61,18 @@ off = np.cumsum([0] + [len(t) for t in texts]).astype(np.int32)
 
 ex = struct.pack("<i", V) + off.tobytes() + b"".join(texts)
 ex += b"\0" * (-len(ex) % 4)
-ex += struct.pack("<i", len(PROMPTS))
-for p in PROMPTS:
-    ids = [0] + tok.encode(p).ids
+if a.orders:
+    T = json.loads((Path(a.orders) / "meta.json").read_text())["service_tokens"]
+    prompts = []
+    for words, feats in ORDERS:
+        ids = [0, T["USER"], T["WORDS"]] + tok.encode(" " + words).ids
+        if feats:
+            ids += [T["FEATURES"]] + [T[f] for f in feats]
+        prompts.append(ids + [T["ASSISTANT"]])
+else:
+    prompts = [[0] + tok.encode(p).ids for p in PROMPTS]
+ex += struct.pack("<i", len(prompts))
+for ids in prompts:
     ex += struct.pack("<i", len(ids)) + np.asarray(ids, np.int32).tobytes()
 ex += struct.pack("<i", n) + ref.astype(np.int32).tobytes() + logits.argmax(1).astype(np.int32).tobytes()
 if a.studio:
@@ -74,5 +87,5 @@ img = bytearray(Path(a.out).read_bytes())
 total = len(img) + len(ex)
 struct.pack_into("<i", img, 8, total)
 Path(a.out).write_bytes(bytes(img) + ex)
-print(f"{a.out}: {total / 1e6:.2f} MB ({total} bytes), {V} token texts, {len(PROMPTS)} prompts, {n} reference tokens"
+print(f"{a.out}: {total / 1e6:.2f} MB ({total} bytes), {V} token texts, {len(prompts)} prompts, {n} reference tokens"
       + (", BPE merges" if a.studio else ""))
