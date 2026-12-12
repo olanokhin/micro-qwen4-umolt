@@ -24,7 +24,7 @@ the spread; everything else is checked on 3 seeds.
 | Option | What changes |
 |---|---|
 | A1 | every option on 3 seeds (the plan's rule) |
-| A2 | threshold ~0.0015 on one seed, from three seeds of the base (first record, `d13964b`) |
+| A2 | threshold ~0.0015 on one seed, from three seeds of the base |
 | A3 | threshold ~0.002, from three seeds and the 40% sqrt branch of the first LR decay test |
 
 ## How we tested
@@ -61,10 +61,8 @@ author stopped the second-seed checks ("I need to move on"): decide by the thres
   was not measured again. A one-seed gain may not carry over: key = value (−0.0066 on the old base) turned out
   0.0030 worse on the long-run base (plan, 1 December).
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/seeds.sh`
 - Runs and logs: `runs/base-5x192-120M-s1`, `runs/base-5x192-120M-s2`, `runs/decay2-5x192-120M`,
   `runs/decay-5x192-120M`, `runs/threshold.out`
-- Commits: `3970811` seed noise script; `3ca8899` fixed the list of seeds in zsh; `d13964b` base on 3 seeds
-  0.5217 ± 0.0007; `2336ebc` selection threshold 0.002 from four measurements

@@ -52,7 +52,7 @@ starts the long run with the best learning rate by itself.
 | **A4** | **2.5e-3** | **0.4662** | **−5.1%** | 66,200 | `runs/muon-5x192-s192e24k2-2.5e-3` |
 | A5 | 1.25e-3 | 0.4690 | −4.5% | 69,800 | `runs/muon-5x192-s192e24k2-1.25e-3` |
 
-Speed on the Mac is from `train.jsonl`. A4 trained before the batched Newton-Schulz (the code `4ef0d58` was picked
+Speed on the Mac is from `train.jsonl`. A4 trained before the batched Newton-Schulz (the code was picked
 up by the later runs), so it is slower than the rest. Iterations in float32 gave ~63,000 tok/s (only words in the
 chat, there is no measurement output). Half the learning rate is worse by 0.0028: the search stopped at the very
 first point.
@@ -71,10 +71,8 @@ worse.
   AdamW (the option with them on Muon lost, ADR-020).
 - Closed, not rechecked. Lesson: short checks that change the recipe go before the long run.
 
-## Data and commits
+## Data
 
 - Scripts: `micro_qwen4/muon.py`, `scripts/train.py` (`--opt muon`, `--muon-lr`), `scripts/muon1.sh`,
   `scripts/muon3.sh`
 - Runs and logs: `runs/muon-5x192-s192e24k2-*`, `runs/muon1.log`, `runs/muon2.log`, `runs/muon3.log`
-- Commits: `8495095` Muon in train.py, grid muon1; `4ef0d58` Newton-Schulz in bf16, one batch per matrix shape;
-  `a516546` grid result (optimum 2.5e-3), muon3.sh and the long run with Muon

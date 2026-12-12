@@ -58,8 +58,7 @@ one we port to the board.
 - The plan also records "4-bit QAT only for the final base (after the loops)" in the list "Can be done after the
   long run".
 
-## Data and commits
+## Data
 
 - Runs and logs: `runs/long-moe-s192e24-h32-muon`, `experiments/board-bench/generate.log`
-- Commits: `08dfe28` order in the plan: QAT and the board only for the final base, after the loops
-- Also: `8511ce7` bpb under the board's math: W4R without QAT 0.4545, +6.6% (the argument for QAT right away)
+- Also: bpb under the board's math: W4R without QAT 0.4545, +6.6% (the argument for QAT right away)

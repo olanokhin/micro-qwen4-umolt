@@ -47,7 +47,7 @@ If the quality is no worse, NoPE is also free on the board.
 
 ## Decision
 
-**NoPE.** The gain of −0.0029 is larger than the 0.002 threshold and costs nothing on the board. Commit `d9ef409`
+**NoPE.** The gain of −0.0029 is larger than the 0.002 threshold and costs nothing on the board. The plan
 recorded "check with a second seed", but 40 minutes later the author stopped the queue of checks (wanting to move on,
 to MoE), and NoPE went into the base right away, by the threshold rule. When the author asked whether a paper had
 said RoPE is needed, Claude found no earlier discussion; from Claude's memory (unverified citations) Kimi Linear
@@ -61,9 +61,7 @@ also does without RoPE in the full attention of its hybrid.
 - Risk: one seed with a small margin. The bpb averaged over tokens may hide positional tasks (repeating a name from
   the order, the order of events); the sources have no separate story metrics for NoPE against RoPE.
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/grids1.sh`, `scripts/grids2.sh` (not launched)
 - Runs and logs: `runs/grid-5x192-nope`, `runs/grids1.log`, `experiments/board-bench/layouts-sram.log`
-- Commits: `57ecd43` grid `grids1.sh` with the nope option; `d9ef409` NoPE result −0.0029, checks queued;
-  `36f6217` SRAM block on the base without RoPE; `6e82724` NoPE in the list "closed, not rechecked"

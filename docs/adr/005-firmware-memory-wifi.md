@@ -37,7 +37,7 @@ take away the smoothness of the text on the page.
   console "cat moon cake", seed 35, 160 tokens.
 - Sending (P1): the board in station mode on the home network, name `micro-qwen.local` via mDNS; the page is opened
   from the Mac, the firmware cycles through the intervals, the story text is the same. At first P1 was dropped (an
-  estimate from the journal, `a7ba493`); station mode made it possible to measure it without a phone.
+  estimate from the journal); station mode made it possible to measure it without a phone.
 
 ## Results
 
@@ -78,10 +78,7 @@ mDNS is 3 KB more expensive than the access point (42 KB free after Wi-Fi agains
 - Wi-Fi also works during generation: core 0 is busy with the network, which is part of the argument for one core for
   the model (ADR-006).
 
-## Data and commits
+## Data
 
 - Firmware: `experiments/board-bench/membench`, `experiments/board-bench/wifi`
 - Logs: `experiments/board-bench/membench.log`, `experiments/board-bench/wifi.log`
-- Commits: `26c4c0b` memory and cache measurement; `a7ba493` P2, 32 KB cache in the micro-qwen4 firmware; `16e460c`
-  station mode from `.env`; `b3c73c4` mDNS; `28836fc` station memory with mDNS; `efcd3cf` P1 from the Mac; `e053b39`
-  decision: batches of 50 ms

@@ -28,7 +28,7 @@ the narrow 12×128 it is higher, for the wide 3×256 lower.
 | 1e-3, 5e-3, 8e-3 | points around it; 2e-3 from the first five-point grid was removed |
 
 Claude started a grid of five points (1, 2, 3, 5, 8 × 10⁻³). The author proposed the classic triple: lower, main,
-higher, and going further in the direction that is better. The script became adaptive (`6196d10`).
+higher, and going further in the direction that is better. The script became adaptive.
 
 ## How we tested
 
@@ -68,10 +68,8 @@ learning rates rather than going straight to 5e-3: each layout is compared at it
 - The learning rate grid was done on the old schedule (20% linear). After the LR decay changed to 40% "1 - sqrt"
   (ADR-009) the learning rate was not rechecked: in the plan "learning rate and decay shape" are on the closed list.
 
-## Data and commits
+## Data
 
 - Script: `scripts/sweep_lr.sh`
 - Runs and logs: `runs/lr-5x192-*-fp32`, `runs/lr-5x192-5e-3`, `runs/lr-12x128-*`, `runs/lr-3x256-*`,
   `runs/sweep_lr.out`
-- Commits: `21bbad9` training budget and the grid script; `6196d10` adaptive triple; `7d0f0cf` 5×192 result: 5e-3;
-  `ce718b4` layouts through `SHAPE`; `def2de0` bf16 and 3×256 in the grid; `b59b595` decision: 5e-3 for all layouts

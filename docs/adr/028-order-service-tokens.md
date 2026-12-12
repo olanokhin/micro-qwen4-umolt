@@ -88,8 +88,7 @@ in the story). The 512 window stays (ADR-015).
 - The per-instruction compliance metrics (ADR-031) measure each feature separately.
 - 18 slots in reserve: story length, style, dialogue mode.
 
-## Data and commits
+## Data
 
 - Script and result: `experiments/order-tokens/measure_orders.py`, `orders.json`, `measure.log`
 - Data: `../micro-qwen3/data/raw/tinystories-instruct_3000000.jsonl`
-- Commits: `5dfde81` measurement and decision

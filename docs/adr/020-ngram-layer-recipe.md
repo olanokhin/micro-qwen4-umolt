@@ -90,13 +90,8 @@ value are not taken.
   instead of 8, a row of 16 instead of 160, no hyper-connections. The number of hash heads, the place of the layer
   and 32 dimensions per row were not tested.
 
-## Data and commits
+## Data
 
 - Scripts: `experiments/ngram-corpus/measure.py`, `scripts/ngram1.sh`, `scripts/ngram2.sh`, `scripts/ngram3.sh`
 - Runs and logs: `runs/ngram-5x192-muon-*`, `runs/ngram1.log`…`ngram3.log`, `experiments/ngram-corpus/measure.log`,
   `experiments/board-bench/generate-ngram.log`
-- Commits: `926b8ed` n-gram layer, corpus measurement, first grid; `97d5949` first grid result ("does not pay off");
-  `a2030ce` table without weight decay, options of the original recipe, second grid; `9b346e5` the layer in the C
-  engine and the firmware; `c72c798` result: without weight decay −0.0024, the rest of the recipe hurts, cost on the
-  board 0.8%; `37f04ca` 4-grams without weight decay lose to {2, 3}; `6e82724` what is open before the long run with
-  the layer

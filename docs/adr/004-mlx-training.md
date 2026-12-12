@@ -10,7 +10,7 @@
 ## Context
 
 The Qwen4 code is written in torch, and the micro-qwen3 base was trained in Colab on PyTorch. The plan draft of
-27 November (`18b8035`) called for "the model in PyTorch (Colab) and in MLX (Mac)". A micro-qwen3 lesson: on this
+27 November called for "the model in PyTorch (Colab) and in MLX (Mac)". A micro-qwen3 lesson: on this
 same Mac the PyTorch notebook via MPS ran at 84 thousand tok/s, the MLX lab trainer at 245 thousand. On 28 November
 the author asked: "We are on a MacBook. Why are we considering PyTorch again and not going straight to MLX?"
 (translated from Russian)
@@ -41,18 +41,18 @@ on 50M tokens against the same in fp32.
 
 ## Results
 
-| Step | Before | After | Commit |
-|---|---|---|---|
-| bf16, fp32 master weights | 5×192 44.5K tok/s; 12×128 26.5K | 52.5K (+18%); 32.3K (+22%) | `def2de0` |
-| bf16, quality (50M) | 0.5588 bpb, 19.8 min | 0.5590, 17.1 min | `runs/lr-5x192-5e-3-fp32`, `runs/lr-5x192-5e-3` |
-| GDN kernel, layer forward + backward | 74.5 ms (3 heads), 46.4 (2) | 24.1; 16.7; 5×192 step ×1.39 | `d1a31fa` |
-| convolution + mask + SiLU | 13.8 ms; GDN layer 49.6 | 6.7; 41.2 | `0ed2bed` |
-| GDN kernel, recompute chunk 32 | 21.8 ms (3 heads), 16.4 (2) | 16.5; 12.3 | `43d2759` |
-| loss on bf16 logits, fp32 math | output + loss 48.0 ms | 24.6 | `4e689e1` |
-| RoPE kernel, background batch preparation | | no separate number in the sources | `a5f0fd2` |
+| Step | Before | After |
+|---|---|---|
+| bf16, fp32 master weights | 5×192 44.5K tok/s; 12×128 26.5K | 52.5K (+18%); 32.3K (+22%) |
+| bf16, quality (50M) | 0.5588 bpb, 19.8 min | 0.5590, 17.1 min (`runs/lr-5x192-5e-3-fp32`, `runs/lr-5x192-5e-3`) |
+| GDN kernel, layer forward + backward | 74.5 ms (3 heads), 46.4 (2) | 24.1; 16.7; 5×192 step ×1.39 |
+| convolution + mask + SiLU | 13.8 ms; GDN layer 49.6 | 6.7; 41.2 |
+| GDN kernel, recompute chunk 32 | 21.8 ms (3 heads), 16.4 (2) | 16.5; 12.3 |
+| loss on bf16 logits, fp32 math | output + loss 48.0 ms | 24.6 |
+| RoPE kernel, background batch preparation | | no separate number in the sources |
 
 - After all the kernels, training on 200M (the trust threshold, plan G): 3×256 88K tok/s, 5×192 75K, 12×128 48K. For
-  comparison, the first trainer check in fp32 gave ~39K on 5×192 (`44616dc`).
+  comparison, the first trainer check in fp32 gave ~39K on 5×192.
 - The difference of 0.0002 bpb between fp32 and bf16 is smaller than the seed noise (±0.0007, ADR-013). The GDN kernel
   is even more accurate than the chunked version: that one loses ~1e-7 on the decay gradients because of subtractions
   in the cumulative sums.
@@ -76,12 +76,8 @@ made for training".
 - Runs go one at a time: two at once do not fit into memory. If a run died without an error, check memory first
   (`footprint`, not RSS: Metal memory is not visible in RSS).
 
-## Data and commits
+## Data
 
 - Code: `micro_qwen4/model.py`, `micro_qwen4/gdn_kernel.py`, `micro_qwen4/ce_kernel.py`, `micro_qwen4/rope_kernel.py`,
   `scripts/train.py`
 - Runs: `runs/lr-5x192-5e-3-fp32`, `runs/lr-5x192-5e-3`
-- Commits: `44616dc` the model on MLX, data, trainer; `def2de0` bf16 with fp32 master weights (+18–22%); `d1a31fa` GDN
-  kernel forward and backward; `0ed2bed` GDN input kernels; `d394c9a` backward pass of the GDN kernel without a second
-  forward; `4e689e1` output loss kernel; `43d2759` recompute chunk 32; `a5f0fd2` RoPE kernel and background batches;
-  `5437bf7` MLX cache limit of 1 GB after the out-of-memory reboot

@@ -92,7 +92,6 @@ detection rate with the request is well above the rate without it; the dataset's
 - The detectors are frozen (`features.npz`): the numbers stay comparable between runs.
 - Without the plot in the order (studio) the model has less to go on than with it: both kinds are reported.
 
-## Data and commits
+## Data
 
 - Scripts: `experiments/instruct-eval/features.py` (features.npz, features.json, features.log), `scripts/instruct_eval.py`
-- Commits: 608f442 (metrics), f55e08a (results)

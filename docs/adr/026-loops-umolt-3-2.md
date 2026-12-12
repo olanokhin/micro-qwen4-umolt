@@ -132,12 +132,9 @@ three times less speed (3.9% against 10.6%). Next, per ADR-024: 4-bit QAT and th
 - Not measured: 3 loops, loop weight 1:2, a second seed, the attention position in the 3+2 encoder (except the attn1
   control), SRAM of 3+2 on the board with Wi-Fi.
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/loops2.sh`, `scripts/loop_speed.sh`
 - Runs and logs: `runs/loops-5x192-h32-{base,attn1,kv,umolt41,umolt32}/eval.json`, `runs/loops2.log`,
   `runs/loops2b.log`, `runs/long-moe-s192e24-h32-muon-umolt32/eval.json` and `config.json`, `runs/loop-speed.log`;
   images `build/mq4/umolt32.mq4w`, `build/mq4/base-h32.mq4w`; the board: `experiments/board-bench/generate-umolt32.log`
-- Commits: `39bbaf8` overnight grid `loops2.sh` and speed measurement; `2977614` grid stop when the disk is short;
-  `290b633` grid and full corpus results, board measurement, decision; `1d15fb7` board measurement with Wi-Fi
-  (generate-wifi firmware)

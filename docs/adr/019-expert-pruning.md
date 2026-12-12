@@ -81,10 +81,7 @@ the decision by the author's rule: the experts split the duties, only 2 can be c
 - The author's idea of 30 November: prune the experts together with the n-gram layer and check whether they become
   lazier. Not measured; the n-gram layer was later not taken (ADR-023).
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/prune_moe.py`, `scripts/train.py --init`
 - Runs and logs: `runs/prune-s192e24k2.log`, `runs/prune-s192e24k2-ft.log`, `runs/prune-long-h32-muon.log`
-- Commits: `6e4ecf6` pruning script (shares, REAP, finetune with a control), `--init` in train.py; `1248221` pruning
-  curve of 8 of 288 in the plan; `01f502b` pruning of shared 192 + 24 at 120M; `a516546` pruning of the long model and
-  the decision "all 24"

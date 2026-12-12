@@ -60,16 +60,14 @@ have already settled on the base", translated from Russian).
 
 - The loop grid (ADR-025, ADR-026) runs on the base without the table; the reference on the full corpus is
   `long-moe-s192e24-h32-muon` (0.4264).
-- The C engine and the firmware support the layer (commit `9b346e5`); the code is not removed; the layer is not part
+- The C engine and the firmware support the layer; the code is not removed; the layer is not part
   of the final model images.
 - A lesson for all later forks: a 120M gain from improvements that "speed up training" must be checked on the full
   corpus before deciding. It was applied to the loops: the winner of the 120M grid was trained on 514M right away
   (ADR-026).
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/long2.sh`
 - Runs and logs: `runs/long-moe-s192e24-h32-muon` (without the layer), `runs/long-moe-s192e24-h32-muon-ng23` (with
   the layer), their `.log` and `eval.json`
-- Commits: `d6ac009` long run script with the layer; `80cffa1` result: the layer loses its lead by the end of the
-  corpus (0.4270 against 0.4264), base without the layer; `8f822fb` row 8 of the plan's main table: no layer

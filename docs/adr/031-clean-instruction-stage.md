@@ -110,7 +110,6 @@ Accepted: the instruction stage goes in full precision first; the model learns t
 (`runs/sft-umolt32-ds-120M`) is the reference for the next steps: the weak features are the candidates to drop
 (the next ADR: foreshadowing and conflict), and the QAT branch is measured against this run.
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/train.py` (instruction options), `scripts/instruct_eval.py`
-- Commits: 608f442 (trainer options), c4acea1 (run chain `scripts/sft1.sh`), f55e08a (results)

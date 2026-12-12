@@ -46,8 +46,7 @@ What we chose and the one main reason. If the author decided, the author's argum
 
 What this changes next: which grids run on this base, what is closed and not rechecked, what risk remains.
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/...`
 - Runs and logs: `runs/...`, `experiments/...`
-- Commits: `abc1234` grid code; `def5678` result; `0123abc` decision

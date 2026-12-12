@@ -126,11 +126,10 @@ of the board model (ADR-037). ADR-035 stays closed; the feature detectors are no
 - Replay at rate 3 is the instruction stage of the final model: the language cost falls to a quarter for 0.002 bpb of
   the answers. The cost: "off" switches are softer (unasked dialogue more often).
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/train.py` (`--replay`, `--replay-windows`), `scripts/instruct_eval.py` (`studio-bonus`),
   `scripts/sft_replay.sh`
 - Runs: `runs/sft-umolt32-rp3-120M-s{0,1,2}`, `runs/sft-umolt32-rp10-120M-s{0,1,2}`; bonus evals
   `instruct_eval_bonus_n2000.json` of the control and the ADR-035 runs; checks `runs/twistcheck_s0.json`,
   `runs/samples_bonus_s0.md`
-- Commits: 79fb767 (opened), d3e8d0b (results)

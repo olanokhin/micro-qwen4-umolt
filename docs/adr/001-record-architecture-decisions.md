@@ -20,19 +20,20 @@ results table, decision, consequences, runs and commits. The workflow is describ
 - ADRs 002–025 were reconstructed after the fact from `docs/plan.md`, the git history, the run logs and the session
   journal.
 - From ADR-026 on, an ADR is written at the moment of the fork: opened before the grid, closed with the result.
-- Links go both ways: the ADR lists the commit hashes, the commit carries the line `ADR: NNN`.
+- Links go both ways: the ADR lists the commit hashes, the commit carries the line `ADR: NNN`. Changed by ADR-038:
+  only the commits carry the link, the ADRs list no hashes.
 
 ## Consequences
 
 - The old commits (27 November to 1 December) got the line `ADR: NNN` after the fact: on 1 December the messages
   were rewritten with `git filter-repo` from the commit lists in the ADRs; author, dates and contents did not change,
-  and the hashes in the ADRs were replaced with the new ones. A copy of the history before the rewrite:
-  the author's archive.
-- The primary source of the reconstruction: the Claude Code session journals, a copy in
-  the author's archive. Numbers that existed only in command output were
-  saved as `*-from-session.log` with a timestamp.
+  and the hashes in the ADRs were replaced with the new ones. A copy of the history before the rewrite stays in the
+  author's archive.
+- The primary source of the reconstruction: the Claude Code session journals, kept in the author's archive. Numbers
+  that existed only in command output were saved as `*-from-session.log` with a timestamp.
 - `docs/plan.md` stays the place for detailed tables; an ADR does not copy the whole plan, it refers to its sections.
 
-## Data and commits
+## Data
 
-- Commits: `b2705ca` ADRs 001–027, the decision tree, the rule in `CLAUDE.md`
+- Scripts: `scripts/adr_tree.py`
+

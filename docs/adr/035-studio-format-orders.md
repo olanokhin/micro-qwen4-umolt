@@ -110,10 +110,9 @@ dialogue loses too. Step 2 (the whole set) is not run. Run 2 of ADR-032 stays th
 - The language gain (+7% over the base against +17%) is the largest so far and is a reason to look again at a format
   without the plot if the word loss can be closed.
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/prepare_instruct.py` (`--drop-fields`, `--tasks`), `scripts/instruct_eval.py` (`--pick-from`, the
   sentence order), `scripts/sft_studio.sh` (the withdrawn version; only its control measurement ran), `scripts/sft_wf.sh`
 - Runs: `runs/sft-umolt32-wf-120M-s{0,1,2}`, `runs/sft_wf.chain.log`; data `instruct-v4096-w512-wf` (HDD master, SSD
   working copy)
-- Commits: 8dedc8d (first version, data and eval options), d2896d1 (words and features only), 078ff3a (results)

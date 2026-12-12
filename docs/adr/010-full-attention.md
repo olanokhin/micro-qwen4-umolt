@@ -71,12 +71,8 @@ three times larger KV does not fit in the board's SRAM (−9% speed).
   on 29 November was not launched.
 - Risk: A5 is on one seed; the Qwen pattern was tested only on 12×128, 50M, the old schedule.
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/placement_test.sh`, `scripts/grids1.sh`
 - Runs and logs: `runs/place-12x128-{L10,L11,qwen}`, `runs/lr-12x128-5e-3`, `runs/grid-5x192-attn13`,
   `experiments/board-bench/layouts*.log`
-- Commits: `08ecbbb` attention placement test queued; `031e4b6` result: the middle is the best single placement,
-  the Qwen pattern −1.5%; `55e8415` layouts with A@ on the board; `57ecd43` final engine and `grids1.sh` with the
-  attn13 option; `d9ef409` two attention layers: noise; `6e82724` in the "closed" list; `0c1458d` SRAM budget: the
-  second layer is not needed

@@ -64,10 +64,8 @@ board. The Qwen3.8 scheme is confirmed.
 - Closed, not rechecked. The head shape grid (`scripts/heads.sh`, ADR-022) and the long run go with one key head.
 - Lesson: recheck a gain found on an old base on the new one before deciding; the first grid had a single point.
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/grids1.sh`, `scripts/grids2.sh` (not run), `scripts/key3.sh`
 - Runs and logs: `runs/grid-5x192-key3`, `runs/grids1.log`, `runs/key-5x192-muon-ng23-h32-key1`,
   `runs/key-5x192-muon-ng23-h32-key3`, `runs/key3.log`
-- Commits: `d9ef409` first grid on 5×192 (key = value −1.3%), queue of checks; `c6db491` check on the long run base:
-  three key heads are worse, we keep one

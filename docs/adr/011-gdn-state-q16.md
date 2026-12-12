@@ -78,10 +78,7 @@ on 5×192) with 179 KB instead of 275 KB and the accuracy of f32.
 - int8 (half the memory, ~+5% speed by estimate) is not tested: a run of the trained model with a quantized state is
   postponed until after the long run (plan, 1 December).
 
-## Data and commits
+## Data
 
 - Code: `esp/mq4.c`, `esp/mq4.h`, `esp/host_check.c`, `experiments/board-bench/layouts/main/main.c`
 - Logs: `experiments/board-bench/layouts.log`, `layouts-q16.log`, `layouts-fastmath.log`, `layouts-pie.log`
-- Commits: `84c1791` plan: no fp16 and no int32 (V4); `83af686` C engine with f32 and the first int16, check against
-  MLX, layouts firmware; `55e8415` first measurement: the GDN step is the bottleneck; `57ecd43` Q16 on PIE, bit-exact
-  match with C, fast math, 33.5 and 28.2 tok/s

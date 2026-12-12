@@ -69,11 +69,9 @@ the layout is decided by speed on the board and memory (ADR-012).
   depth is not fully visible at 120M. A later example: the gain of the n-gram layer at 120M disappeared on the full
   corpus (ADR-023).
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/threshold.sh`
 - Runs and logs: `runs/thr-5x192-200M`, `runs/thr-12x128-200M`, `runs/thr-3x256-200M` (`eval.json`,
   `eval_branch_*.json`), `runs/threshold.out`; `runs/thr-5x192 12x128 3x256-200M.log` is a failed first launch
   (the list of layouts was not split into words in zsh)
-- Commits: `21bbad9` plan G: stages and the trust threshold; `b59b595` script `threshold.sh`; `ea4e89b` fixed
-  the list of layouts in zsh; `058a4ce` 5×192 result in the plan; `ef35d9c` result of the three layouts, volume 120M

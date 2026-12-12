@@ -81,13 +81,10 @@ loops we are going to try will need speed. By the table, the trade is 1.7% of qu
   block in SRAM ~+3%, int8 ~+5%); this was not tested.
 - The old long run with 64×64 (`scripts/long1.sh`) was not done: the decision is about speed, not about a run.
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/heads.sh`, `scripts/key3.sh`, `scripts/ngram2.sh`, `scripts/long2.sh`
 - Runs and logs: `runs/grid-5x192-head32` (old base), `runs/heads-5x192-muon-ng23-h64x32`,
   `runs/key-5x192-muon-ng23-h32-key1`, `runs/ngram-5x192-muon-ng23-nowd`, `runs/heads.log`;
   `experiments/board-bench/layouts-sram.log`, `generate.log`, `generate-ngram.log`
-- Commits: `d9ef409` old grid (32×32 without a gain on the dense base); `36f6217` SRAM block on the board (+14%,
-  +80 KB); `ebdc1aa` head shape grid (64×32 between 64×64 and 32×32); `0c1458d` SRAM budget 64×64 against 32×32;
-  `d6ac009` decision: 32×32 heads, long run with the n-gram layer
-- Also: `0797a63` long MoE runs on the whole corpus with 32×32 and 64×64 heads
+- Also: long MoE runs on the whole corpus with 32×32 and 64×64 heads

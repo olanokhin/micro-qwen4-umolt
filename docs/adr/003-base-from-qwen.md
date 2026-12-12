@@ -40,7 +40,7 @@ means a grid decides.
 
 ## Results
 
-Table A as of 28 November (`84c1791`):
+Table A as of 28 November:
 
 | Status | Components | Why |
 |---|---|---|
@@ -51,7 +51,7 @@ Table A as of 28 November (`84c1791`):
 | do not take | QSA; the MTP head; vision and mRoPE | QSA selects 512 blocks of 4 tokens (a budget of 2048), our window of 512 would be selected whole; instead of MTP, our own idea of a draft from the same weights in int2 (B9) |
 
 The author corrected Claude's draft: try width 128 with more layers; implement MoE ("I still want to implement it"),
-although the draft of 27 November (`18b8035`) said "do not take MoE"; do not fix the n-gram size until we understand
+although the draft of 27 November said "do not take MoE"; do not fix the n-gram size until we understand
 how Qwen uses them; the MoLT loops and the int2 draft moved into our own additions (table B).
 
 ## Decision
@@ -69,12 +69,10 @@ The "test" rows became grids, and some statuses changed later:
 - GDN state on the board: Q16 on PIE (ADR-011);
 - MLP: MoE, shared expert 192 + 24 of 192, 2 active (ADR-016);
 - optimizer: Muon (ADR-018);
-- n-gram layer: first a simplified one was taken (ADR-020), then dropped (ADR-023, row 8 "do not take", `8f822fb`).
+- n-gram layer: first a simplified one was taken (ADR-020), then dropped (ADR-023, row 8 "do not take").
 
-## Data and commits
+## Data
 
 - Sources (local, not in git): `../micro-qwen3/experiments/board-size/qwen38/` (config, `tech_report.pdf`,
   `transformers-qwen4_exp/modular_qwen4_exp.py`)
 - Scripts: `experiments/board-size/sizes4.py`, `experiments/data-fit/fit_window_vocab.py`
-- Commits: `18b8035` architecture draft (without MoE); `84c1791` tables A and B, checked against the transformers
-  code; `44616dc` the model on MLX from the Qwen4 code; `8f822fb` row 8: the n-gram layer is not taken

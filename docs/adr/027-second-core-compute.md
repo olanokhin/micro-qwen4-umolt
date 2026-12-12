@@ -63,7 +63,6 @@ Not measured.
 Waiting for a measurement. It is done together with the port of the final base to the board (ADR-024) and needs no
 retraining.
 
-## Data and commits
+## Data
 
 - Basis: `experiments/board-bench/membench.log` (two cores), `experiments/board-bench/generate-loops2.log` (profile)
-- Commits: to come

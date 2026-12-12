@@ -97,8 +97,7 @@ following and the answer bpb are measured on the official Instruct valid: the co
 - Near copies (the first 200 characters) are rare and are not removed.
 - The SSD has little free space: the working copy (1.2 GB) replaces the base copy in `data-hot/` while this stage runs.
 
-## Data and commits
+## Data
 
 - Scripts: `experiments/data-overlap/overlap.py` (overlap.json, overlap.log), `scripts/prepare_instruct.py`
 - Data: `data/instruct-v4096-w512` (meta.json, the build log next to it)
-- Commits: `4a3ad0c` overlap measurement and the proposal; `ff80419` data build and the English ADRs

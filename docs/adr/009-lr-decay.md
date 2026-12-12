@@ -35,7 +35,7 @@ result at the same volume.
 main run 20% linear, branches at 72M, 84M, 96M in two shapes; branches from one point read the same batches from
 their own stream. The "20% linear" branch repeats the main run on other batches and shows the data noise. Second
 part (`scripts/decay_test2.sh`): main run 40% "1 - sqrt", branches at 60M and 48M. For this the trainer got
-`--branch-end`, `--branch-shapes`, `--decay-shape` (`058a4ce`).
+`--branch-end`, `--branch-shapes`, `--decay-shape`.
 
 ## Results
 
@@ -71,11 +71,8 @@ its options ran on the same schedule as the finished 0.5681 run.
   (checked in `recipe.json`).
 - The second part also gave seed 0 of the base (`decay2`, 0.5218) and the first honest estimate of the data noise.
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/decay_test.sh`, `scripts/decay_test2.sh`, `scripts/train.py`
 - Runs and logs: `runs/decay-5x192-120M` (`eval_branch_{72,84,96}M_{linear,sqrt}_120M.json`),
   `runs/decay2-5x192-120M`, `runs/threshold.out`
-- Commits: `058a4ce` branches to a common volume with a choice of shape, test queued; `d332ff7` result of the first
-  part; `031e4b6` default 40% "1 - sqrt" in `train.py`; `a4b66ff` second part (50% and 60%); `16a9c20` plateau
-  40–60%, noise ~0.002; `54a8926` gain 1.0–1.4%

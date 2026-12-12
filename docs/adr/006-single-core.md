@@ -69,11 +69,7 @@ computation.
   23.8 MB/s.
 - From here on we look for speed in bytes per token (layout, GDN heads, vocabulary), not in the second core.
 
-## Data and commits
+## Data
 
 - Firmware: `experiments/board-bench/membench`, `experiments/board-bench/layouts`, `experiments/board-bench/generate`
 - Logs: `experiments/board-bench/membench.log`, `experiments/board-bench/layouts*.log`
-- Commits: `26c4c0b` two-core measurement and the conclusions in the plan (the second core only for work in SRAM);
-  `efcd3cf` the stream to the page stays; `55e8415` layouts on one core: the weights are already at the PSRAM limit;
-  `57ecd43` final engine: the weights and the output layer 70–80% of the time; `388bf45` the generate firmware on
-  core 1

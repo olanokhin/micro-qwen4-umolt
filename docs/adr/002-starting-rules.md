@@ -56,12 +56,12 @@ How the rules were carried out in micro-qwen4 by 1 December:
 | Rule | What came out |
 |---|---|
 | 1 | vocabulary 4128 (`vocab_size` in `runs/*/config.json`); the vocabulary grid confirmed 4096 (ADR-017) |
-| 2 | 2.67M of 2.72M V2 stories whole in windows of 512, 514M tokens (`44616dc`); with vocabulary 4096, 98.3% of stories and 96.6% of pairs fit (`experiments/data-fit/fit_window_vocab.log`); the window was confirmed (ADR-015) |
+| 2 | 2.67M of 2.72M V2 stories whole in windows of 512, 514M tokens; with vocabulary 4096, 98.3% of stories and 96.6% of pairs fit (`experiments/data-fit/fit_window_vocab.log`); the window was confirmed (ADR-015) |
 | 3 | the base trains on the full V2; TinyStoriesInstruct and whole pairs not used yet |
 | 4 | postponed: QAT only for the final base, after the loops (ADR-024) |
 | 5 | widths 128, 192, 256, heads 64 and 32, vocabulary 4128 = 129 × 32 |
-| 6 | the learning rate grid (28 November) ran before the layout measurement on the board (29 November, `55e8415`): per the "Order" section, the board goes in parallel with training |
-| 7 | the base on 3 seeds: 0.5217 ± 0.0007 (`d13964b`); for selection the rule was softened to a threshold of 0.002 on one seed (ADR-013) |
+| 6 | the learning rate grid (28 November) ran before the layout measurement on the board (29 November): per the "Order" section, the board goes in parallel with training |
+| 7 | the base on 3 seeds: 0.5217 ± 0.0007; for selection the rule was softened to a threshold of 0.002 on one seed (ADR-013) |
 | 8 | story metrics without crutches have not been measured in micro-qwen4 yet |
 
 ## Decision
@@ -77,11 +77,7 @@ cheaper to ask the questions once before training than to retrain the model late
   (ADR-013).
 - Rules 4 and 8 wait for fine-tuning: QAT and the order checks are still ahead.
 
-## Data and commits
+## Data
 
 - Sources: `../micro-qwen3/journal/micro-qwen3-lessons-learned.md`, `experiments/data-fit/fit_window_vocab.log`
 - Scripts: `scripts/prepare_data.py`, `scripts/seeds.sh`
-- Commits: `18b8035` the micro-qwen4 plan with the starting rules (27 November, late evening); `84c1791` table B,
-  rows 1–4 (28 November); `44616dc` data as whole stories in windows of 512; `d13964b` the base on 3 seeds.
-  In the micro-qwen3 repository: `2d0c367` lessons, `8e96b5c` the list of questions before training and the
-  whole-pair measurement.

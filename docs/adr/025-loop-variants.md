@@ -13,7 +13,7 @@ By the order of ADR-024, the loops come after the base choice (without the n-gra
 generates with one pass per token, so only loops that allow this will do. Constraints: 5 layers, one of them an
 attention layer; SRAM in the Wi-Fi demo (~122 KB left with 32×32 heads, ADR-022); one training at a time on the Mac.
 
-Porting MoLT-KV to the hybrid (commit `0a06f0b`): each loop starts from the embeddings; only the attention layer reads
+Porting MoLT-KV to the hybrid: each loop starts from the embeddings; only the attention layer reads
 the memory (keys and values from the output of the previous loop at j < t plus its own key and value at t, one
 softmax); the GDN layers are ordinary, their state already accumulates past tokens. Generation: one pass per token,
 the token's memory is appended after the pass. Test: token-by-token generation matches the unrolled run with the
@@ -97,13 +97,8 @@ the grid. Memory in the GDN layers, MoDA and the residual loop are not trained: 
   into one multiplication; allocate the second KV cache before the other buffers so it fits in SRAM entirely.
 - 3 loops, the 1:2 weight, MoDA and the Inkling memory gate were not measured.
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/loops1.sh` (draft), `scripts/loops2.sh`, `scripts/loop_speed.sh`, `scripts/loop_variants.py`
 - Runs and logs: `experiments/board-bench/generate-loops.log`, `generate-loops2.log`, `runs/loop-speed.log`,
   `runs/loops2.log`
-- Commits: `0a06f0b` MoLT-KV on the hybrid in MLX, loop forcing, tests, draft grid; `3d457af` MoLT-KV and the
-  residual loop in the C engine, speed on the board; `f4c7188` memory in GDN, MoDA and the U-MoLT decoder in MLX and C,
-  speed of all variants; `d14301f` analysis of Inkling 2 Mini; `32e0a65` the MoLT paper's grid; `39bbaf8` memory read
-  in one kernel (+4–5%), overnight grid, speed measurement; `14ba409` plan: base without the table at 120M, loop
-  training speed; `2977614` `loops2.sh` stops if less than 1 GB is left on disk

@@ -77,8 +77,7 @@ Accepted: the board gets `runs/sft-umolt32-rp3-qat-30M` in W4R. The studio keeps
   share is small (W4R board math 0.4467 against 0.4476 for f32).
 - The feature and word metrics were not rerun on the QAT model; the board release reads a sample of its stories.
 
-## Data and commits
+## Data
 
 - Scripts: `scripts/train.py` (`--qat w4r`, `fake_quant`), `scripts/qat.sh`, `scripts/export_mq4.py`, `scripts/bpb_host.py`
 - Runs: `runs/sft-umolt32-rp3-qat-30M`; exports `build/mq4/rp3-s0.f32`, `build/mq4/rp3-qat.f32`
-- Commits: 6470b01 (opened, `--qat w4r`)
