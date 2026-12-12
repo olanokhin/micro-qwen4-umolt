@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>micro-qwen4 · training</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface-0: #f4f4f2; --surface-1: #fcfcfb; --border: #e3e2de;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #8a8984;
+  --grid: #ebeae6; --accent: #2a78d6; --track: #e9e8e4;
+  --good: #008300; --warn: #c98500;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
+  --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --surface-0: #121211; --surface-1: #1a1a19; --border: #2c2c2a;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8d8c85;
+    --grid: #262624; --accent: #3987e5; --track: #2a2a28;
+    --good: #3fae3f; --warn: #e0a020;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+    --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-0: #121211; --surface-1: #1a1a19; --border: #2c2c2a;
+  --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8d8c85;
+  --grid: #262624; --accent: #3987e5; --track: #2a2a28;
+  --good: #3fae3f; --warn: #e0a020;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+  --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--surface-0); color: var(--text-primary);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+.wrap { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+h1 { font-size: 20px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+h2 { font-size: 15px; margin: 0 0 4px; font-weight: 600; }
+.muted { color: var(--text-muted); }
+.sub { color: var(--text-secondary); font-size: 13px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin-bottom: 16px; }
+.run-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); display: inline-flex; align-items: center; gap: 6px; }
+.badge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+.badge.running .dot { background: var(--good); animation: pulse 1.6s infinite; }
+.badge.done .dot { background: var(--accent); }
+.badge.stale .dot { background: var(--warn); }
+@keyframes pulse { 50% { opacity: .3; } }
+.swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.progress { height: 8px; background: var(--track); border-radius: 999px; overflow: hidden; margin: 12px 0 6px; }
+.progress > div { height: 100%; background: var(--accent); border-radius: 999px; transition: width .6s; }
+.prow { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin: 14px 0; }
+.tile { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+.tile .k { font-size: 12px; color: var(--text-muted); }
+.tile .v { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.chart { position: relative; min-width: 0; }
+.chart-title { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { fill: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); white-space: nowrap; display: none; z-index: 2; font-variant-numeric: tabular-nums; }
+.tip .row { display: flex; align-items: center; gap: 6px; }
+.sample { margin-top: 12px; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-secondary); background: var(--surface-0); border-radius: 8px; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; }
+.cfg { font-size: 12.5px; color: var(--text-secondary); margin-top: 2px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th { font-weight: 600; color: var(--text-secondary); font-size: 12px; }
+th:first-child, td:first-child { text-align: left; }
+td.best { font-weight: 700; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 12px; align-items: center; }
+.filters label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-secondary);
+  border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px 3px 8px; cursor: pointer; user-select: none; }
+.filters label.off { opacity: .45; }
+.filters input { margin: 0; accent-color: var(--accent); }
+.filters button { font: inherit; font-size: 12px; color: var(--text-secondary); background: none; border: 1px solid var(--border);
+  border-radius: 999px; padding: 3px 10px; cursor: pointer; }
+.filters button:hover, .filters label:hover { border-color: var(--text-muted); }
+.empty { text-align: center; padding: 40px; color: var(--text-muted); }
+/* collapsible cards: the header toggles the body */
+.fold > h2 { cursor: pointer; user-select: none; display: flex; align-items: center; gap: 8px; }
+.fold > h2::before { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--text-muted); border-bottom: 2px solid var(--text-muted);
+  transform: rotate(45deg); transition: transform .15s; margin: 0 2px 3px 1px; flex: none; }
+.fold.collapsed > h2::before { transform: rotate(-45deg); margin-bottom: 0; }
+.fold.collapsed > h2 { margin-bottom: 0; }
+.fold.collapsed > .fold-body { display: none; }
+.fold > h2:hover { color: var(--accent); }
+/* the queue: one line per planned run */
+.queue { padding: 12px 18px; }
+.queue h2 { margin-bottom: 8px; }
+.qrow { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; min-width: 0; }
+.qrow:first-of-type { border-top: none; }
+.qn { color: var(--text-muted); width: 18px; text-align: right; font-variant-numeric: tabular-nums; flex: none; }
+.qtitle { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.qmeta { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.qright { color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; flex: none; }
+.qbar { width: 70px; height: 6px; background: var(--track); border-radius: 999px; overflow: hidden; flex: none; }
+.qbar > div { height: 100%; background: var(--accent); }
+.badge.queued .dot { background: var(--text-muted); }
+@media (max-width: 620px) { .qmeta { display: none; } }
+@media (max-width: 520px) { .tile .v { font-size: 16px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>micro-qwen4 · training</h1>
+      <div class="sub" id="refresh-note">Updates every 5 seconds from <code>runs/*</code></div>
+    </div>
+    <div class="sub" id="updated">—</div>
+  </header>
+  <section class="card" id="compare" hidden>
+    <h2>Run comparison: val bits-per-byte</h2>
+    <div class="sub">Lower is better. The X axis is the amount of text seen, so models with different vocabularies are comparable.</div>
+    <div class="filters" id="run-filters"></div>
+    <div class="chart" id="compare-chart" style="margin-top:10px"></div>
+  </section>
+  <section class="card fold" id="pareto" data-fold="pareto" hidden>
+    <h2>Trade-off: quality vs speed</h2>
+    <div class="fold-body">
+    <div class="sub">Each point is a run with a detailed evaluation. Lower and further left is better. The line joins the non-dominated runs (the Pareto front): no other run is both faster and more accurate.</div>
+    <div class="chart" id="pareto-chart" style="margin-top:10px"></div>
+    </div>
+  </section>
+  <section class="card fold" id="deep" data-fold="deep" hidden>
+    <h2>Detailed evaluation on the full val set</h2>
+    <div class="fold-body">
+    <div class="sub">From <code>scripts/evaluate.py</code>. bpb by token type: how many bits the model spends per byte of text of each type.</div>
+    <div style="overflow-x:auto;margin-top:10px"><table id="deep-table"></table></div>
+    <div class="chart-title" style="margin-top:16px">Loss by position in context (≈ bpb)</div>
+    <div class="sub">Falling: the model uses the context. Flat: context beyond this length no longer helps. The X axis is logarithmic.</div>
+    <div class="chart" id="pos-chart" style="margin-top:6px"></div>
+    </div>
+  </section>
+  <section class="card queue" id="queue" hidden>
+    <h2>Queue</h2>
+    <div id="queue-rows"></div>
+  </section>
+  <div id="runs"></div>
+</div>
+
+<script>
+const SERIES = ["--s1","--s2","--s3","--s4","--s5","--s6","--s7","--s8"];
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fmtInt = n => n == null ? "—" : Math.round(n).toLocaleString("en-US");
+const fmt = (n, d = 3) => n == null || !isFinite(n) ? "—" : Number(n).toFixed(d);
+const fmtMB = b => b == null ? "—" : (b / 1e6 >= 1000 ? (b / 1e9).toFixed(2) + " GB" : (b / 1e6).toFixed(0) + " MB");
+const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(0) + "k" : String(n);
+function fmtDur(s) {
+  if (s == null || !isFinite(s)) return "—";
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  return h ? `${h} h ${m} min` : m ? `${m} min ${sec} s` : `${sec} s`;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function niceTicks(min, max, n = 4) {
+  if (min === max) { min -= 1; max += 1; }
+  const step0 = (max - min) / n, mag = 10 ** Math.floor(Math.log10(step0));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= step0);
+  const ticks = [];
+  for (let t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) ticks.push(+t.toPrecision(12));
+  return ticks;
+}
+
+// series: [{name, color, points: [[x, y]], kind: "line" | "dots"}]
+function lineChart(el, { series, xFmt, yFmt, yDigits = 3, directLabels = false, height = 220 }) {
+  el.querySelectorAll("svg, .tip, .legend").forEach(n => n.remove());
+  series = series.filter(s => s.points.length);
+  const all = series.flatMap(s => s.points);
+  if (!all.length) { el.insertAdjacentHTML("beforeend", `<div class="muted" style="font-size:12px;padding:20px 0">No data yet</div>`); return; }
+  if (series.length > 1) {
+    el.insertAdjacentHTML("beforeend", `<div class="legend">${series.map(s =>
+      `<span><i class="swatch" style="background:${s.dash ? `repeating-linear-gradient(90deg, ${s.color} 0 3px, transparent 3px 5px)` : s.color}"></i>${esc(s.name)}</span>`).join("")}</div>`);
+  }
+  const W = Math.max(el.clientWidth, 280), H = height;
+  const m = { l: 46, r: directLabels ? 78 : 12, t: 10, b: 26 };
+  const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (x0 === x1) x1 = x0 + 1;
+  const pad = (y1 - y0) * 0.08 || Math.abs(y0) * 0.1 || 0.5; y0 -= pad; y1 += pad;
+  const X = x => m.l + (x - x0) / (x1 - x0) * (W - m.l - m.r);
+  const Y = y => m.t + (1 - (y - y0) / (y1 - y0)) * (H - m.t - m.b);
+  const surface = css("--surface-1"), grid = css("--grid");
+  let g = "";
+  for (const t of niceTicks(y0, y1)) {
+    if (t < y0 || t > y1) continue;
+    g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="${grid}" />`;
+    g += `<text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${yFmt(t)}</text>`;
+  }
+  for (const t of niceTicks(x0, x1, Math.max(2, Math.floor((W - m.l - m.r) / 90)))) {
+    if (t < x0 || t > x1) continue;
+    g += `<text x="${X(t)}" y="${H - 6}" text-anchor="middle">${xFmt(t)}</text>`;
+  }
+  for (const s of series) {
+    if (!s.points.length) continue;
+    if (s.kind === "dots") {
+      g += s.points.map(p => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" fill="${s.color}" stroke="${surface}" stroke-width="2"/>`).join("");
+    } else {
+      g += `<path d="${s.points.map((p, i) => (i ? "L" : "M") + X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1)).join("")}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${s.dash ? ' stroke-dasharray="6 4"' : ""}/>`;
+      if (s.markers || s.points.length === 1) g += s.points.map(p => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" fill="${s.color}" stroke="${surface}" stroke-width="2"/>`).join("");
+    }
+    if (directLabels) {
+      const p = s.points[s.points.length - 1];
+      g += `<text x="${X(p[0]) + 8}" y="${Y(p[1]) + 4}" style="fill:var(--text-secondary)">${esc(s.short || s.name)}</text>`;
+    }
+  }
+  g += `<line class="xh" y1="${m.t}" y2="${H - m.b}" stroke="${css("--text-muted")}" stroke-dasharray="3 3" visibility="hidden"/>`;
+  g += `<rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent"/>`;
+  el.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg><div class="tip"></div>`);
+  const svg = el.querySelector("svg"), tip = el.querySelector(".tip"), xh = svg.querySelector(".xh");
+  svg.addEventListener("mousemove", e => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width;
+    if (px < m.l || px > W - m.r) { tip.style.display = "none"; xh.setAttribute("visibility", "hidden"); return; }
+    const xv = x0 + (px - m.l) / (W - m.l - m.r) * (x1 - x0);
+    const rows = [];
+    let snapX = null;
+    for (const s of series) {
+      if (!s.points.length) continue;
+      const p = s.points.reduce((a, b) => Math.abs(b[0] - xv) < Math.abs(a[0] - xv) ? b : a);
+      if (snapX == null || Math.abs(p[0] - xv) < Math.abs(snapX - xv)) snapX = p[0];
+      rows.push({ v: p[1], s, p });
+    }
+    // best (lowest) first, the others with their gap to it: the winner at this point is read at a glance.
+    // Only runs with a point at this x are ranked; a run that has no point here (still running, other eval steps)
+    // goes last, marked, so it is not compared at a different x.
+    const here = r => Math.abs(r.p[0] - snapX) <= 0.02 * Math.max(Math.abs(snapX), 1e-9);
+    const ranked = rows.filter(here).sort((a, b) => a.v - b.v), other = rows.filter(r => !here(r));
+    const lead = ranked.length ? ranked[0].v : 0;
+    const html = ranked.map(({ v, s, p }, i) => `<div class="row"><i class="swatch" style="background:${s.color}"></i>${esc(s.name)}: <b>${fmt(v, yDigits)}</b>`
+      + (i ? ` <span class="muted">+${fmt(v - lead, yDigits)}</span>` : ranked.length > 1 ? ` <span class="muted">best</span>` : "")
+      + ` <span class="muted">@ ${xFmt(p[0])}</span></div>`)
+      .concat(other.map(({ v, s, p }) => `<div class="row muted"><i class="swatch" style="background:${s.color}"></i>${esc(s.name)}: no point here (nearest ${fmt(v, yDigits)} @ ${xFmt(p[0])})</div>`));
+    xh.setAttribute("x1", X(snapX)); xh.setAttribute("x2", X(snapX)); xh.setAttribute("visibility", "visible");
+    tip.innerHTML = html.join("");
+    tip.style.display = "block";
+    const left = (e.clientX - r.left) + 14;
+    tip.style.left = Math.min(left, r.width - tip.offsetWidth - 4) + "px";
+    tip.style.top = "28px";
+  });
+  svg.addEventListener("mouseleave", () => { tip.style.display = "none"; xh.setAttribute("visibility", "hidden"); });
+}
+
+function runState(r) {
+  const s = r.status;
+  if ((s && s.state === "done") || (!s && r.eval)) return ["done", "done"];
+  if (s && s.state === "stopped") return ["done", "stopped early (as planned)"];
+  const age = Date.now() / 1000 - (s ? s.updated_at : r.mtime);
+  if (age < 120) return ["running", s ? "running" : "running (val only)"];
+  return ["stale", "stopped?"];
+}
+
+// The color is tied to the run, not to its place in the filter. The palette has 8 colors; from the 9th run
+// colors repeat, so those runs get a dashed line and a striped swatch as a second encoding.
+const colorOf = {}, dashOf = {};
+function assignColors(runs) {
+  [...runs.map(r => r.name)].sort().forEach(n => {
+    if (n in colorOf) return;
+    const i = Object.keys(colorOf).length;
+    colorOf[n] = SERIES[i % SERIES.length];
+    dashOf[n] = i >= SERIES.length;
+  });
+}
+const swatchBg = n => dashOf[n]
+  ? `repeating-linear-gradient(90deg, var(${colorOf[n]}) 0 3px, transparent 3px 5px)` : `var(${colorOf[n]})`;
+
+// Which runs are hidden on the comparison charts. Kept in localStorage only for convenience.
+const HIDDEN_KEY = "mq3-hidden-runs";
+let hiddenRuns = new Set();
+try { hiddenRuns = new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]")); } catch {}
+function saveHidden() { try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenRuns])); } catch {} }
+
+function renderFilters(names) {
+  const box = document.getElementById("run-filters");
+  box.innerHTML = names.map(n => `<label class="${hiddenRuns.has(n) ? "off" : ""}">
+      <input type="checkbox" data-run="${esc(n)}" ${hiddenRuns.has(n) ? "" : "checked"}>
+      <i class="swatch" style="background:${swatchBg(n)}"></i>${esc(n)}</label>`).join("")
+    + `<button data-act="all">all</button><button data-act="none">none</button>`;
+}
+
+document.addEventListener("change", e => {
+  const n = e.target.dataset?.run;
+  if (!n || e.target.type !== "checkbox") return;
+  e.target.checked ? hiddenRuns.delete(n) : hiddenRuns.add(n);
+  saveHidden(); render(lastRuns);
+});
+document.addEventListener("click", e => {
+  const act = e.target.dataset?.act;
+  if (!act) return;
+  hiddenRuns = act === "all" ? new Set() : new Set(lastRuns.map(r => r.name));
+  saveHidden(); render(lastRuns);
+});
+
+// Collapsed cards (per viewer, localStorage only for convenience). Charts are drawn at the card's width, so a card
+// that opens again is redrawn.
+const FOLD_KEY = "mq4-folded";
+let folded = new Set();
+try { folded = new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || "[]")); } catch {}
+function applyFolds() { document.querySelectorAll(".fold").forEach(el => el.classList.toggle("collapsed", folded.has(el.dataset.fold))); }
+applyFolds();
+document.addEventListener("click", e => {
+  const h = e.target.closest(".fold > h2");
+  if (!h) return;
+  const id = h.parentElement.dataset.fold;
+  folded.has(id) ? folded.delete(id) : folded.add(id);
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folded])); } catch {}
+  applyFolds();
+  if (!folded.has(id)) { lastPayload = ""; refresh(); }
+});
+
+// The queue: planned runs, one line each, in order. A run that is done drops out (it has its card below).
+let lastQueue = { items: [] };
+function renderQueue(runs) {
+  const box = document.getElementById("queue");
+  const byName = Object.fromEntries(runs.map(r => [r.name, r]));
+  // The queue runs in order, one job at a time. A step without a run card (an evaluation, a data build) is done once a
+  // later step's run has started; the first step left is the one going now (unless it says what it waits for).
+  const all = lastQueue.items || [];
+  const started = all.map(q => !!(q.run && byName[q.run]));
+  const items = all.filter((q, i) => {
+    if (q.run && byName[q.run]) return runState(byName[q.run])[0] !== "done";
+    return !started.slice(i + 1).some(Boolean);
+  });
+  box.hidden = !items.length;
+  if (!items.length) return;
+  let first = true;
+  document.getElementById("queue-rows").innerHTML = items.map((q, i) => {
+    const r = q.run && byName[q.run], s = r?.status;
+    const running = (r && runState(r)[0] === "running") || (!r && i === 0 && !q.waits);
+    const pct = running && s?.total_steps ? Math.min(100, s.step / s.total_steps * 100) : null;
+    const badge = running ? `<span class="badge running"><i class="dot"></i>running</span>`
+      : `<span class="badge queued"><i class="dot"></i>${q.waits ? esc(q.waits) : "queued"}</span>`;
+    const right = running && s ? `${pct.toFixed(0)}% · ≈ ${fmtDur(s.eta_s)} left`
+      : q.minutes ? `≈ ${q.minutes} min` : "";
+    const meta = [q.run && !running ? q.run : null, q.note].filter(Boolean).map(esc).join(" · ");
+    first = false;
+    return `<div class="qrow"><span class="qn">${i + 1}</span>${badge}<span class="qtitle">${esc(q.title || q.run)}</span>
+      <span class="qmeta">${meta}</span>${pct != null ? `<span class="qbar"><div style="width:${pct.toFixed(1)}%"></div></span>` : ""}
+      <span class="qright">${right}</span></div>`;
+  }).join("");
+}
+
+let lastPayload = "", lastRuns = [];
+async function refresh() {
+  let runs;
+  if (window.SNAPSHOT) {  // static snapshot (a published copy): the data is embedded in the page
+    runs = window.SNAPSHOT.runs;
+    document.getElementById("updated").textContent = "snapshot from " + window.SNAPSHOT.taken;
+    document.getElementById("refresh-note").textContent = "Snapshot of the training state, updated by hand";
+  } else {
+    try { runs = await (await fetch("/api/runs", { cache: "no-store" })).json(); }
+    catch { document.getElementById("updated").textContent = "server unavailable"; return; }
+    try { lastQueue = await (await fetch("/api/queue", { cache: "no-store" })).json(); } catch { lastQueue = { items: [] }; }
+    document.getElementById("updated").textContent = "updated " + new Date().toLocaleTimeString("en-US");
+  }
+  const payload = JSON.stringify([runs, lastQueue]);
+  if (payload === lastPayload) return;
+  lastPayload = payload;
+  lastRuns = runs;
+  assignColors(runs);
+  render(runs);
+}
+
+// Scatter of bpb (Y) against time per 100M tokens (X): lower and further left is better.
+function renderPareto(runs) {
+  const box = document.getElementById("pareto");
+  const pts = runs.filter(r => r.eval && r.status?.tok_s).map(r => ({
+    r, x: 1e8 / r.status.tok_s / 60, y: r.eval.bpb, // minutes per 100M tokens
+  }));
+  box.hidden = pts.length < 2;
+  if (pts.length < 2) return;
+  const el = document.getElementById("pareto-chart");
+  el.innerHTML = "";
+  const W = Math.max(el.clientWidth, 280), H = 320, m = { l: 50, r: 16, t: 12, b: 34 };
+  let x0 = Math.min(...pts.map(p => p.x)), x1 = Math.max(...pts.map(p => p.x));
+  let y0 = Math.min(...pts.map(p => p.y)), y1 = Math.max(...pts.map(p => p.y));
+  const px = (x1 - x0) * 0.08 || 1, py = (y1 - y0) * 0.1 || 0.01;
+  x0 -= px; x1 += px; y0 -= py; y1 += py;
+  const X = x => m.l + (x - x0) / (x1 - x0) * (W - m.l - m.r);
+  const Y = y => m.t + (1 - (y - y0) / (y1 - y0)) * (H - m.t - m.b);
+  const surface = css("--surface-1"), grid = css("--grid");
+  let g = "";
+  for (const t of niceTicks(y0, y1)) if (t >= y0 && t <= y1)
+    g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="${grid}"/><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${t.toFixed(2)}</text>`;
+  for (const t of niceTicks(x0, x1, 5)) if (t >= x0 && t <= x1)
+    g += `<text x="${X(t)}" y="${H - 16}" text-anchor="middle">${t.toFixed(0)}</text>`;
+  g += `<text x="${(m.l + W - m.r) / 2}" y="${H - 2}" text-anchor="middle">minutes per 100M tokens (lower is faster)</text>`;
+  g += `<text x="12" y="${m.t + 4}" transform="rotate(-90 12 ${m.t + 4})" text-anchor="end">val bpb</text>`;
+  // Pareto front: walk in order of increasing time, keep points that improve bpb
+  const front = [...pts].sort((a, b) => a.x - b.x).reduce((acc, p) =>
+    !acc.length || p.y < acc[acc.length - 1].y ? [...acc, p] : acc, []);
+  g += `<path d="${front.map((p, i) => (i ? "L" : "M") + X(p.x).toFixed(1) + "," + Y(p.y).toFixed(1)).join("")}" fill="none" stroke="${css("--text-muted")}" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+  for (const p of pts) {
+    const onFront = front.includes(p);
+    g += `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="${onFront ? 6 : 4.5}" fill="${css(colorOf[p.r.name])}" stroke="${surface}" stroke-width="2"/>`;
+    g += `<text x="${X(p.x) + 9}" y="${Y(p.y) + 4}" style="fill:var(${onFront ? "--text-primary" : "--text-secondary"});font-weight:${onFront ? 600 : 400}">${esc(p.r.name.replace(/^shape([A-Z]).*/, "$1").replace(/^sweep-/, ""))}</text>`;
+  }
+  g += `<rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent"/>`;
+  el.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg><div class="tip"></div>`);
+  const svg = el.querySelector("svg"), tip = el.querySelector(".tip");
+  svg.addEventListener("mousemove", e => {
+    const rc = svg.getBoundingClientRect(), mx = (e.clientX - rc.left) * W / rc.width, my = (e.clientY - rc.top) * H / rc.height;
+    const p = pts.reduce((a, b) => Math.hypot(X(b.x) - mx, Y(b.y) - my) < Math.hypot(X(a.x) - mx, Y(a.y) - my) ? b : a);
+    if (Math.hypot(X(p.x) - mx, Y(p.y) - my) > 30) { tip.style.display = "none"; return; }
+    const s = p.r.status, c = p.r.config;
+    tip.innerHTML = `<div class="row"><i class="swatch" style="background:${swatchBg(p.r.name)}"></i><b>${esc(p.r.name)}</b></div>
+      <div>bpb <b>${p.y.toFixed(4)}</b> · ${(s.tok_s / 1e3).toFixed(0)}k tok/s · ${p.x.toFixed(1)} min/100M</div>
+      <div class="muted">${c.num_layers ?? c.num_hidden_layers}×${c.hidden_size}, ${arch(c)}, mlp ${c.intermediate_size}, ${fmtInt(s.num_params)} params</div>`;
+    tip.style.display = "block";
+    tip.style.left = Math.min(e.clientX - rc.left + 14, rc.width - tip.offsetWidth - 4) + "px";
+    tip.style.top = Math.max(0, e.clientY - rc.top - 60) + "px";
+  });
+  svg.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+}
+
+// micro-qwen4: layer pattern (G = Gated DeltaNet, A = full attention), GDN heads, attention heads, MoE
+function arch(c) {
+  if (!c || !c.layer_types) return c?.num_attention_heads ? `attn ${c.num_attention_heads}×${c.head_dim}` : "";
+  const pat = c.layer_types.map(t => t === "gdn" ? "G" : "A").join("");
+  const gdn = `GDN ${c.gdn_key_heads}:${c.gdn_value_heads}×${c.gdn_key_dim}·${c.gdn_value_dim}`;
+  const moe = c.num_experts ? `, MoE ${c.experts_per_token}/${c.num_experts}×${c.expert_size}` : "";
+  return `${pat}, ${gdn}, attn ${c.attn_heads}×${c.head_dim}/${c.attn_kv_heads}kv${moe}`;
+}
+
+function renderDeep(runs) {
+  const box = document.getElementById("deep");
+  box.hidden = !runs.length;
+  if (!runs.length) return;
+  // [label, by_class key written by scripts/evaluate.py]
+  const classes = [["words", "\u0441\u043b\u043e\u0432\u0430"], ["digits", "\u0446\u0438\u0444\u0440\u044b"],
+    ["punctuation", "\u043f\u0443\u043d\u043a\u0442\u0443\u0430\u0446\u0438\u044f"], ["whitespace", "\u043f\u0440\u043e\u0431\u0435\u043b\u044b"]];
+  const cols = [
+    ["bpb", r => r.eval.bpb, 3],
+    ...classes.map(([label, key]) => [`bpb: ${label}`, r => r.eval.by_class?.[key]?.bpb, 3]),
+    ["bytes/token", r => r.eval.bytes_per_token, 2],
+    ["4-gram repeats", r => r.eval.repetition_4gram, 3],
+  ];
+  const best = cols.map(([, f]) => Math.min(...runs.map(f).filter(v => v != null)));
+  const head = `<tr><th>run</th><th>vocab · layers</th>${cols.map(c => `<th>${c[0]}</th>`).join("")}</tr>`;
+  const rows = runs.map(r => `<tr><td><i class="swatch" style="background:${swatchBg(r.name)};margin-right:6px"></i>${esc(r.name)}</td>
+    <td>${r.config?.vocab_size ?? "?"} · ${r.config?.num_hidden_layers ?? r.config?.num_layers ?? "?"}</td>
+    ${cols.map(([, f, d], i) => { const v = f(r); return `<td class="${runs.length > 1 && i < cols.length - 2 && v === best[i] ? "best" : ""}">${fmt(v, d)}</td>`; }).join("")}</tr>`).join("");
+  document.getElementById("deep-table").innerHTML = head + rows;
+  lineChart(document.getElementById("pos-chart"), {
+    series: runs.map(r => ({
+      name: r.name, short: r.name.replace(/^sweep-/, ""), color: css(colorOf[r.name]), dash: dashOf[r.name],
+      points: r.eval.pos_loss.map((l, i) => [Math.log2(i + 1), l / Math.LN2 / r.eval.bytes_per_token]),
+    })),
+    xFmt: t => String(Math.round(2 ** t)), yFmt: v => v.toFixed(2), directLabels: runs.length <= 4, height: 240,
+  });
+}
+
+function tile(k, v) { return `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div></div>`; }
+
+function render(runs) {
+  const box = document.getElementById("runs");
+  if (!runs.length) { renderQueue(runs); box.innerHTML = `<div class="card empty">No runs in <code>runs/</code> yet</div>`; return; }
+  runs.sort((a, b) => (b.status?.started_at ?? b.mtime) - (a.status?.started_at ?? a.mtime));
+
+  // Comparison by val bpb
+  const comparable = runs.filter(r => r.evals.some(e => e.val_bpb != null));
+  const cmp = comparable.filter(r => !hiddenRuns.has(r.name));
+  const cmpBox = document.getElementById("compare");
+  cmpBox.hidden = comparable.length < 1;
+  renderFilters(comparable.map(r => r.name).sort());
+  document.getElementById("compare-chart").innerHTML = "";
+  if (cmp.length) {
+    const useBytes = cmp.every(r => r.bytes_per_token);
+    lineChart(document.getElementById("compare-chart"), {
+      series: cmp.map(r => ({
+        name: r.name, short: r.name.replace(/^sweep-/, ""), color: css(colorOf[r.name]), dash: dashOf[r.name], markers: true,
+        points: r.evals.filter(e => e.val_bpb != null).map(e => [useBytes ? e.tokens * r.bytes_per_token : e.tokens, e.val_bpb]),
+      })),
+      xFmt: useBytes ? fmtMB : fmtTok, yFmt: v => v.toFixed(2), directLabels: cmp.length <= 4, height: 260,
+    });
+  }
+
+  renderQueue(runs);
+  renderPareto(runs.filter(r => !hiddenRuns.has(r.name)));
+  renderDeep(runs.filter(r => r.eval && !hiddenRuns.has(r.name)).sort((a, b) => a.name.localeCompare(b.name)));
+
+  // The run cards follow the filter above: an unchecked run is hidden, except a run still in progress.
+  const cards = runs.filter(r => !hiddenRuns.has(r.name) || runState(r)[0] === "running");
+  const nHidden = runs.length - cards.length;
+  box.innerHTML = (nHidden ? `<div class="muted" style="margin:4px 2px 10px">Hidden runs: ${nHidden} (turn them on in the comparison filter)</div>` : "")
+    + cards.map(r => {
+    const s = r.status, [cls, label] = runState(r), c = r.config || {};
+    const total = s?.total_steps, step = s?.step ?? r.evals.at(-1)?.step;
+    const pct = total ? Math.min(100, step / total * 100) : null;
+    const lastEval = r.evals.at(-1);
+    const bestBpb = r.evals.reduce((b, e) => e.val_bpb != null && (b == null || e.val_bpb < b) ? e.val_bpb : b, null);
+    const bestEval = r.evals.reduce((b, e) => e.val_bpb != null && (b == null || e.val_bpb < b.val_bpb) ? e : b, null);
+    const params = s?.num_params;
+    const cfgLine = [
+      `vocab ${c.vocab_size ?? "?"}`, `${c.num_layers ?? c.num_hidden_layers ?? "?"} layers`, arch(c), `hidden ${c.hidden_size ?? "?"}`,
+      params ? `${fmtInt(params)} parameters` : null, s ? `${s.dtype ?? "fp32"}, batch ${s.batch_size}×${s.seq_len}, lr ${s.peak_lr}` : null,
+      s?.pretokenizer ? `pretok: ${s.pretokenizer}` : null,
+    ].filter(Boolean).join(" · ");
+    return `<section class="card" data-run="${esc(r.name)}">
+      <div class="run-head"><i class="swatch" style="background:${swatchBg(r.name)}"></i>
+        <h2 style="margin:0">${esc(r.name)}</h2><span class="badge ${cls}"><i class="dot"></i>${label}</span></div>
+      <div class="cfg">${cfgLine}</div>
+      ${pct != null ? `<div class="progress"><div style="width:${pct.toFixed(2)}%"></div></div>
+      <div class="prow"><span>step ${fmtInt(step)} / ${fmtInt(total)} · ${pct.toFixed(1)}%</span>
+        <span>${s.state === "done" ? "took " + fmtDur(s.elapsed_s) : "≈ " + fmtDur(s.eta_s) + " left · running for " + fmtDur(s.elapsed_s)}</span>
+        <span>${fmtTok(s.tokens)} / ${fmtTok(s.total_tokens)} tokens</span></div>`
+      : `<div class="prow" style="margin-top:10px"><span>step ${fmtInt(step)} · progress unknown: the run started before status.json existed</span></div>`}
+      <div class="tiles">
+        ${/* quality first, then stability, then how the run goes */ ""}
+        ${tile("val bpb (best)", fmt(bestBpb))}
+        ${tile("val ppl (best)", fmt(bestEval?.val_loss != null ? Math.exp(bestEval.val_loss) : null, 2))}
+        ${tile("grad norm (max)", fmt(r.train.length ? Math.max(...r.train.map(t => t.gnorm ?? 0)) : null, 2))}
+        ${s ? tile("train loss", fmt(s.loss)) + tile("learning rate", s.lr.toExponential(2))
+            + tile("speed", fmtTok(s.tok_s) + " tok/s")
+            + (s.peak_mem_mb != null ? tile("peak memory", fmtInt(s.peak_mem_mb) + " MB") : "") : ""}
+      </div>
+      <div class="charts"><div class="chart" data-c="loss"></div><div class="chart" data-c="lr"></div></div>
+      ${s?.last_sample ? `<div class="sample"><span class="muted">last sample:</span>\n${esc(s.last_sample)}</div>` : ""}
+    </section>`;
+  }).join("");
+
+  for (const r of cards) {
+    const card = box.querySelector(`[data-run="${CSS.escape(r.name)}"]`);
+    const lossEl = card.querySelector('[data-c="loss"]'), lrEl = card.querySelector('[data-c="lr"]');
+    if (!r.train.length) lrEl.remove();
+    lossEl.insertAdjacentHTML("afterbegin", `<div class="chart-title">Loss (nats/token) by step</div>`);
+    lineChart(lossEl, {
+      series: [
+        { name: "train (EMA)", color: css("--s1"), points: r.train.map(t => [t.step, t.loss]) },
+        { name: "val", color: css("--s2"), kind: "dots", points: r.evals.map(e => [e.step, e.val_loss]) },
+      ],
+      xFmt: fmtTok, yFmt: v => v.toFixed(1),
+    });
+    if (r.train.length) {
+      lrEl.insertAdjacentHTML("afterbegin", `<div class="chart-title">Learning rate by step</div>`);
+      lineChart(lrEl, {
+        series: [{ name: "lr", color: css("--s1"), points: r.train.map(t => [t.step, t.lr]) }],
+        xFmt: fmtTok, yFmt: v => v.toExponential(0), yDigits: 6,
+      });
+    }
+  }
+}
+
+refresh();
+setInterval(refresh, 5000);
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { lastPayload = ""; refresh(); }, 200); });
+</script>
+</body>
+</html>
