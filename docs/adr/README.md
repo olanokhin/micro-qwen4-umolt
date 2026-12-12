@@ -21,6 +21,9 @@ All commits of one decision: `git log --grep='ADR: .*NNN'`.
 ADR-001 to ADR-025 were reconstructed on 2026-12-01 from the plan, git, the run logs and the session journals; from
 ADR-026 on they are written when the fork appears.
 
+The ADRs were first written in Russian on 2026-12-01 between 20:38 and 21:54 and translated into English the same
+evening. In the public history the English translation stands in place of the Russian text in those commits.
+
 ## Index
 
 | No. | Decision | Status | Date |
