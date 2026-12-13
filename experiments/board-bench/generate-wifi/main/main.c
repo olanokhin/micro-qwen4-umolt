@@ -5,7 +5,8 @@
 // Prints the memory after each step, then two speed runs of the same work (prompt 0, SPEED_N greedy steps):
 //   1. Wi-Fi joined and idle (the console only), with the profile per part;
 //   2. the page streaming: GET /api/generate sends the tokens as Server-Sent Events, one batch every SEND_MS (ADR-005).
-// The first ids of both runs must equal host_check image.bin img (the same greedy tokens).
+// The first ids of both runs must equal host_check image.bin img (the same greedy tokens). Second core (ADR-027):
+// every run goes once on one core and once split over both (all of mq4_par_mask); one request streams both.
 #include <stdio.h>
 #include <string.h>
 #include "esp_event.h"
@@ -20,6 +21,7 @@
 #include "freertos/message_buffer.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "esp_cpu.h"
 #include "lwip/sockets.h"
 #include "mdns.h"
 #include "nvs_flash.h"
@@ -45,6 +47,41 @@ static void heap_report(const char *when) {
            (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
            (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 }
+
+// ---------------------------------------------------------------- second core (ADR-027)
+// The worker on core 0, below the web server's priority: Wi-Fi, lwIP and the server preempt it whenever they have
+// work, and the model's core waits for its half meanwhile (that cost is what this bench measures). It spins while
+// work keeps coming and sleeps after ~2 ms without any.
+static void (*volatile job_fn)(void *, int, int, int);
+static void *volatile job_arg;
+static volatile int job_lo, job_hi, job_seq, done_seq, worker_sleeps;
+static TaskHandle_t worker_h;
+static void worker(void *p) {
+    (void)p;
+    int seen = 0;
+    for (;;) {
+        uint32_t c0 = esp_cpu_get_cycle_count();
+        while (job_seq == seen) {
+            if (esp_cpu_get_cycle_count() - c0 > 480000) {   // 2 ms at 240 MHz
+                worker_sleeps = 1; __sync_synchronize();
+                if (job_seq == seen) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+                worker_sleeps = 0; c0 = esp_cpu_get_cycle_count();
+            }
+        }
+        seen = job_seq; __sync_synchronize();
+        job_fn(job_arg, job_lo, job_hi, 1);
+        __sync_synchronize(); done_seq = seen;
+    }
+}
+static void par_esp(void (*fn)(void *, int, int, int), void *arg, int n) {
+    job_fn = fn; job_arg = arg; job_lo = n / 2; job_hi = n; __sync_synchronize();
+    int s = job_seq + 1; job_seq = s; __sync_synchronize();
+    if (worker_sleeps) xTaskNotifyGive(worker_h);
+    fn(arg, 0, n / 2, 0);
+    while (done_seq != s) { }
+    __sync_synchronize();
+}
+#define PAR_ALL (MQ4_PAR_MAT | MQ4_PAR_HEAD | MQ4_PAR_GDN | MQ4_PAR_ATTN)
 
 // ---------------------------------------------------------------- speed run (core 1)
 static MessageBufferHandle_t tok_mb;          // token bytes, core 1 -> the HTTP task on core 0
@@ -190,11 +227,18 @@ static void bench_task(void *arg) {
     int agree = 0;
     for (int p = 0; p < X.n_ref; p++) agree += argmax(mq4_step(&M, X.ref[p], p), M.c.vocab) == X.ref_argmax[p];
     printf("reference: argmax agrees with MLX %d/%d\n", agree, X.n_ref);
-    speed_run(0, 0, "Wi-Fi idle");
-    speed_run(1, 0, "Wi-Fi idle");
+    mq4_par_mask = 0;
+    speed_run(0, 0, "Wi-Fi idle, one core");
+    speed_run(1, 0, "Wi-Fi idle, one core");
+    mq4_par_mask = PAR_ALL;
+    speed_run(0, 0, "Wi-Fi idle, two cores");
+    speed_run(1, 0, "Wi-Fi idle, two cores");
     printf("ready for the web run: GET /api/generate\n");
     if (xSemaphoreTake(web_go, pdMS_TO_TICKS(120000)) != pdTRUE) { printf("no web client\n=== generate-wifi done\n"); vTaskDelete(NULL); return; }
-    gen_tps = speed_run(0, 1, "page streaming, batches of 50 ms");
+    mq4_par_mask = 0;                                  // one request streams both runs, one core first
+    speed_run(0, 1, "page streaming, batches of 50 ms, one core");
+    mq4_par_mask = PAR_ALL;
+    gen_tps = speed_run(0, 1, "page streaming, batches of 50 ms, two cores");
     gen_done = 1;
     vTaskDelay(pdMS_TO_TICKS(500));
     heap_report("after the web run");
@@ -215,6 +259,7 @@ void app_main(void) {
     for (size_t o = 0; o < len; o += 65536) esp_partition_read(part, o, img + o, len - o < 65536 ? len - o : 65536);
     if (mq4_image_load(&M, img, len, &X, a_small)) { printf("image load failed\n"); return; }
     mq4_alloc_fast = a_fast; mq4_alloc_slow = a_slow;
+    mq4_par = par_esp;                                   // the other core's scratch is allocated by mq4_init
     if (mq4_init(&M, MQ4_STATE_Q16)) { printf("init failed\n"); return; }
     printf("model: %d x %d, loops %d, layers ", M.c.layers, M.c.dim, M.c.loops);
     for (int l = 0; l < M.c.layers; l++) printf("%c", M.c.full[l] == 2 ? 'C' : M.c.full[l] ? 'A' : 'G');
@@ -242,6 +287,7 @@ void app_main(void) {
     }
     printf("shared experts in SRAM: %d layers, %u KB (budget %d KB, reserve %d KB)\n", hot_layers, (unsigned)(hot / 1024), HOT_KB, RESERVE_KB);
     heap_report("after the shared experts");
-    printf("the model runs on core 1; Wi-Fi, mDNS and the web server on core 0\n");
+    printf("the model runs on core 1 (with a worker on core 0 for the two-core runs); Wi-Fi, mDNS and the web server on core 0\n");
+    xTaskCreatePinnedToCore(worker, "core0 worker", 6144, NULL, 2, &worker_h, 0);
     xTaskCreatePinnedToCore(bench_task, "bench", 8192, NULL, configMAX_PRIORITIES - 3, NULL, 1);
 }

@@ -1,0 +1,42 @@
+=== micro-qwen4 generate; free internal 325 KB, PSRAM 8189 KB
+image 8.00 MB read from flash in 0.8 s
+model: vocab 4128, 5 x 192, 24 experts of 192 (2 active) + shared 192; shared experts in SRAM: 1 layers, 56 KB; state 127 KB SRAM, 32 KB PSRAM; free internal 88 KB, PSRAM 348 KB
+layers: GA*GGA; loops 2, MoLT-KV (one pass per token), * reads memory, memory from a middle layer
+reference: argmax agrees with MLX 39/48
+speed P0 one core (mask 0): 256 tokens after prompt 0 in 7.10 s: 36.1 tok/s; ids same as P0; first ids: 431 439 259 399 12 402 283 259 392 498 403 342 14 342 504 266 714 1664 14 530 328 12 342 385
+  profile, us per token: matrices 16113 GDN 1238 attention 1806 output 5577 other 2433 n-gram 0 loop memory 242
+speed P1 layer matrices (mask 1): 256 tokens after prompt 0 in 6.81 s: 37.6 tok/s; ids same as P0; first ids: 431 439 259 399 12 402 283 259 392 498 403 342 14 342 504 266 714 1664 14 530 328 12 342 385
+  profile, us per token: matrices 13749 GDN 1565 attention 2210 output 5793 other 2692 n-gram 0 loop memory 222
+speed P2 + output layer (mask 9): 256 tokens after prompt 0 in 6.51 s: 39.3 tok/s; ids same as P0; first ids: 431 439 259 399 12 402 283 259 392 498 403 342 14 342 504 266 714 1664 14 530 328 12 342 385
+  profile, us per token: matrices 13750 GDN 1564 attention 2210 output 4671 other 2695 n-gram 0 loop memory 222
+speed P3 + GDN heads (mask 11): 256 tokens after prompt 0 in 6.44 s: 39.8 tok/s; ids same as P0; first ids: 431 439 259 399 12 402 283 259 392 498 403 342 14 342 504 266 714 1664 14 530 328 12 342 385
+  profile, us per token: matrices 13749 GDN 1287 attention 2210 output 4671 other 2694 n-gram 0 loop memory 222
+speed P4 + attention heads (mask 15): 256 tokens after prompt 0 in 6.18 s: 41.4 tok/s; ids same as P0; first ids: 431 439 259 399 12 402 283 259 392 498 403 342 14 342 504 266 714 1664 14 530 328 12 342 385
+  profile, us per token: matrices 13749 GDN 1286 attention 1190 output 4671 other 2696 n-gram 0 loop memory 222
+speed P0 one core again (mask 0): 256 tokens after prompt 0 in 7.10 s: 36.1 tok/s; ids same as P0; first ids: 431 439 259 399 12 402 283 259 392 498 403 342 14 342 504 266 714 1664 14 530 328 12 342 385
+  profile, us per token: matrices 16113 GDN 1238 attention 1806 output 5577 other 2433 n-gram 0 loop memory 242
+stories with P4 + attention heads
+--- prompt 0, greedy
+ dragon cookie school|Once upon a time, there was a little boy named Tim. Tim loved to eat cookies. One day, Tim's mom gave him a big cookie. Tim was very happy.
+Tim wanted to eat the cookie right away. But his mom said, "No, Tim. We don't eat cookies. We need to eat other things." Tim was sad, but he knew his mom was right.
+Tim's mom gave him a cookie. Tim took a bite and smiled. The cookie was yummy! Tim was happy he listened to his mom. He knew that eating cookies was good for him. And he knew that he would eat more cookies when he was older.
+[134 tokens in 3.2 s: 41.4 tok/s; prompt 7 tokens, context 141]
+--- prompt 1, greedy
+ dog ball|One day, a little boy named Tim went to the park with his mom. He saw a big, red ball near the swings. Tim wanted to play with the ball, so he ran to it and gave it a big push. The ball rolled away and Tim ran after it.
+As Tim ran, he saw a girl named Sue. Sue was sad because she lost her ball. Tim wanted to help Sue feel better. He had an idea. He said, "Let's play together! I will push the ball and you can push it back to me."
+Sue smiled and said, "Thank you, Tim!" They played with the ball together, laughing and having fun. Tim was happy that he could help Sue feel better. They became good friends and played with the ball every day at the park.
+[162 tokens in 3.9 s: 41.2 tok/s; prompt 8 tokens, context 170]
+--- prompt 2, greedy
+ rain sad|Once upon a time, there was a little girl named Sue. Sue was sad because it was raining outside. She wanted to play outside, but it was raining. Sue was sad because she could not play outside.
+Sue's mom said, "Don't be sad, Sue. We can play inside." Sue was happy. She played with her toys and had fun. But then, it started to rain. Sue was sad again.
+Sue's mom tried to help her play inside. But Sue was still sad. The rain did not stop. Sue's mom was sad too. The rain did not stop, and Sue was still sad. The rain did not stop, and Sue was still sad.
+[142 tokens in 3.4 s: 41.5 tok/s; prompt 8 tokens, context 150]
+--- prompt 3, greedy
+ share toy|Once upon a time, there was a little girl named Lily. She had a toy box full of toys. One day, she wanted to share her toys with her friends. She asked her mom if she could share her toys. Her mom said yes, and Lily was very happy.
+Lily went to her friend's house to play. She saw her friend's toy box and wanted to play with it. But her friend's toy was broken. Lily felt sad and didn't know what to do. Her friend's mom told her to be patient and wait for her friend to fix the toy box.
+Lily waited and waited. She played with her toy and had lots of fun. When her friend's toy was fixed, Lily shared her toys with her friend. They played together and had a great time. Lily learned that sharing is good and makes everyone happy.
+[172 tokens in 4.2 s: 41.3 tok/s; prompt 8 tokens, context 180]
+--- prompt 0, sampled, temperature 0.8
+ dragon cookie school|", Mommy said. She was happy to see her little boy, and asked his brother to grab a cookie. His little brother just looked at her, excited, and ran to catch the cookie. He grabbed it with a big smile on his face and jumped up and down, happy to have his own snack. He was so excited that he began jumping up and down. His Mommy laughed and watched him happily as he ran off to play. Soon, the two friends were playing together. They had lots of fun flying their batballs and laughing. Everyone was happy to see them having a good time. When it was time to go, Mommy gave the little boy a big hug and said goodbye. He was so happy to have his back in one bite.
+[153 tokens in 4.1 s: 37.8 tok/s; prompt 7 tokens, context 160]
+=== generate done

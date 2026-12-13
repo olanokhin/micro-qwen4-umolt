@@ -18,6 +18,18 @@
 #include "mq4.h"
 #include "mq4_build.h"
 #include "mq4_image.h"
+#include <pthread.h>
+
+// MQ_PAR=mask in the environment: the second-core split (ADR-027) with a thread per call, to check that the split
+// gives the same tokens as one core (speed means nothing here).
+typedef struct { void (*fn)(void *, int, int, int); void *arg; int lo, hi; } ParJob;
+static void *par_thread(void *p) { ParJob *j = p; j->fn(j->arg, j->lo, j->hi, 1); return NULL; }
+static void par_host(void (*fn)(void *, int, int, int), void *arg, int n) {
+    ParJob j = {fn, arg, n / 2, n}; pthread_t th;
+    pthread_create(&th, NULL, par_thread, &j);
+    fn(arg, 0, n / 2, 0);
+    pthread_join(th, NULL);
+}
 
 static uint8_t *buf; static size_t blen, boff;
 static const void *take(size_t n) { if (boff + n > blen) { fprintf(stderr, "file too short\n"); exit(1); } const void *p = buf + boff; boff += n; return p; }
@@ -275,6 +287,7 @@ static int img(const char *path, int N) {
 }
 
 int main(int argc, char **argv) {
+    if (getenv("MQ_PAR")) { mq4_par = par_host; mq4_par_mask = atoi(getenv("MQ_PAR")); }
     if (argc >= 4 && (!strcmp(argv[2], "pack") || !strcmp(argv[2], "pack8"))) {
         MQ4Model m; int n; const int *toks; const float *ref;
         if (load(&m, argv[1], argv[2][4] == '8' ? 8 : 4, &n, &toks, &ref)) return 1;

@@ -1,0 +1,25 @@
+=== micro-qwen4 generate with Wi-Fi
+[memory start] internal free 302 KB (largest block 224 KB), PSRAM 8189 KB
+model: 5 x 192, loops 2, layers GAGGC; state 159 KB SRAM, 0 KB PSRAM
+[memory after the model] internal free 90 KB (largest block 31 KB), PSRAM 380 KB
+
+[memory after Wi-Fi and the server] internal free 38 KB (largest block 27 KB), PSRAM 340 KB
+shared experts in SRAM: 0 layers, 0 KB (budget 100 KB, reserve 40 KB)
+[memory after the shared experts] internal free 38 KB (largest block 27 KB), PSRAM 340 KB
+the model runs on core 1 (with a worker on core 0 for the two-core runs); Wi-Fi, mDNS and the web server on core 0
+
+Wi-Fi: joined -> http://<ip>
+[memory Wi-Fi joined] internal free 32 KB (largest block 13 KB), PSRAM 339 KB
+reference: argmax agrees with MLX 39/48
+speed (Wi-Fi idle, one core): 256 tokens after prompt 0 in 7.21 s: 35.5 tok/s; first ids: 431 439 259 399 12 402 283 259 392 498 403 342 14 342 504 266 714 1664 14 530 328 12 342 385
+profile (Wi-Fi idle, one core), us per token: matrices 16630 GDN 1336 attention 1684 output 5592 other 2507 n-gram 0 loop memory 246
+speed (Wi-Fi idle, two cores): 256 tokens after prompt 0 in 6.28 s: 40.8 tok/s; first ids: 431 439 259 399 12 402 283 259 392 498 403 342 14 342 504 266 714 1664 14 530 328 12 342 385
+profile (Wi-Fi idle, two cores), us per token: matrices 14161 GDN 1337 attention 1059 output 4685 other 2720 n-gram 0 loop memory 224
+ready for the web run: GET /api/generate
+speed (page streaming, batches of 50 ms, one core): 256 tokens after prompt 0 in 7.57 s: 33.8 tok/s; first ids: 431 439 259 399 12 402 283 259 392 498 403 342 14 342 504 266 714 1664 14 530 328 12 342 385
+speed (page streaming, batches of 50 ms, two cores): 256 tokens after prompt 0 in 6.76 s: 37.9 tok/s; first ids: 431 439 259 399 12 402 283 259 392 498 403 342 14 342 504 266 714 1664 14 530 328 12 342 385
+[web] stream sent in 256 events
+[memory after the web run] internal free 32 KB (largest block 13 KB), PSRAM 331 KB
+=== generate-wifi done
+
+[client on the Mac] {'done': 'data: {"n":256,"tps":37.90,"events":256}', 'tokens': 508, 'events': 256, 'seconds': 14.785185098648071, 'first_event': 0.29475998878479004}

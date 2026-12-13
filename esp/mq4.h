@@ -96,6 +96,8 @@ typedef struct {
     int8_t *xq, *qq, *wq, *xq2;
     int16_t *k16, *q16;                  // Q16 state: k and q of one head in int16
     size_t state_internal, state_external;   // bytes of decode state placed in fast / slow memory (board report)
+    // second core (ADR-027): the other core's scratch for its half of the GDN and attention heads (with mq4_par)
+    int16_t *k16b, *q16b; float *kvb, *deltab, *scoresb; int8_t *qqb, *wqb;
 } MQ4Model;
 
 // Allocator hooks for the decode state (board: internal SRAM first, PSRAM when it runs out). Return 16-aligned.
@@ -117,6 +119,12 @@ extern uint64_t (*mq4_now_us)(void);
 extern int mq4_pie;                      // board: 1 uses the PIE vector kernels (built with MQ_PIE)
 extern int mq4_moe_force0;               // board speed tests: expert 0 is always among the picked
 extern int mq4_pie_rows;                 // board: 1 uses the PIE Q16 state update (with mq4_pie)
+// Second core (ADR-027): the platform's parallel for. It runs fn(arg, n/2, n, 1) on the other core and
+// fn(arg, 0, n/2, 0) on the calling one and returns when both are done. Set before mq4_init (the other core's
+// scratch is allocated there). NULL: everything on one core. mq4_par_mask says what is split.
+extern void (*mq4_par)(void (*fn)(void *arg, int lo, int hi, int w), void *arg, int n);
+enum { MQ4_PAR_MAT = 1, MQ4_PAR_GDN = 2, MQ4_PAR_ATTN = 4, MQ4_PAR_HEAD = 8 };
+extern int mq4_par_mask;
 
 // Trace for the browser studio (builds with -DMQ_TRACE only; the board has none of this code): when mq4_trace is set,
 // mq4_step copies what happened at this token into it. L layers, d dim, H attention heads, E experts, K top_k.

@@ -19,6 +19,10 @@ int mq4_pie = 1;
 int mq4_pie_rows = 1;
 int mq4_moe_force0 = 0;
 int (*mq4_ng_read)(size_t off, void *dst, size_t n) = NULL;
+void (*mq4_par)(void (*fn)(void *, int, int, int), void *, int) = NULL;
+int mq4_par_mask = 0;
+static int g_mbit = MQ4_PAR_MAT;   // which mask bit the matrix rows go by: layer matrices, or the output layer
+static inline int par_on(int bit) { return mq4_par && (mq4_par_mask & bit); }
 
 static void *heap_a16(size_t n) {
     void *p = NULL;
@@ -121,23 +125,32 @@ static float quant_s8(int8_t *q, const float *x, int n) {
 }
 
 // y = W x with x already quantized (xq, its sum and scale): several matrices that read the same input quantize it once.
-static void matmul_pre(float *y, const MQ4Mat *W, const float *x, const int8_t *xq, int32_t sum, float sx) {
+typedef struct { float *y; const MQ4Mat *W; const float *x; const int8_t *xq; int32_t sum; float sx; } MatJob;
+static void mat_rows(void *arg, int lo, int hi, int w) {
+    (void)w;
+    MatJob *j = arg; const MQ4Mat *W = j->W; float *y = j->y;
     if (W->bits == 32) {
-        for (int o = 0; o < W->out; o++) {
+        for (int o = lo; o < hi; o++) {
             const float *r = W->f + (size_t)o * W->in;
             float acc = 0;
-            for (int i = 0; i < W->in; i++) acc += r[i] * x[i];
+            for (int i = 0; i < W->in; i++) acc += r[i] * j->x[i];
             y[o] = acc;
         }
         return;
     }
     if (W->bits == 8) {
-        for (int o = 0; o < W->out; o++) y[o] = (float)dot_s8(W->q8 + (size_t)o * W->in, xq, W->in) * W->s[o] * sx;
+        for (int o = lo; o < hi; o++) y[o] = (float)dot_s8(W->q8 + (size_t)o * W->in, j->xq, W->in) * W->s[o] * j->sx;
         return;
     }
     int G = W->in / 32;
-    for (int o = 0; o < W->out; o++)
-        y[o] = (float)(dot_u4row(W->q4 + (size_t)o * G * 16, xq, G) - 8 * sum) * W->s[o] * sx;
+    for (int o = lo; o < hi; o++)
+        y[o] = (float)(dot_u4row(W->q4 + (size_t)o * G * 16, j->xq, G) - 8 * j->sum) * W->s[o] * j->sx;
+}
+
+static void matmul_pre(float *y, const MQ4Mat *W, const float *x, const int8_t *xq, int32_t sum, float sx) {
+    MatJob j = {y, W, x, xq, sum, sx};
+    if (par_on(g_mbit) && W->out >= 32) mq4_par(mat_rows, &j, W->out);   // ADR-027: half of the rows on core 0
+    else mat_rows(&j, 0, W->out, 0);
 }
 
 static void matmul(MQ4Model *m, float *y, const MQ4Mat *W, const float *x) {
@@ -250,6 +263,13 @@ int mq4_init(MQ4Model *m, int state_fmt) {
     m->k16 = work_alloc(c->dk * 2); m->q16 = work_alloc(c->dk * 2); m->ey = work_alloc(c->dim * 4); m->xq2 = work_alloc(c->dim + 32);
     if (!m->x || !m->xn || !m->y || !m->hb || !m->logits || !m->qkv || !m->att || !m->gdn_out || !m->kv ||
         !m->delta || !m->scores || !m->xq || !m->qq || !m->wq || !m->k16 || !m->q16 || !m->ey || !m->xq2) return -1;
+    if (mq4_par) {                                       // the other core's scratch (ADR-027)
+        m->k16b = work_alloc(c->dk * 2); m->q16b = work_alloc(c->dk * 2);
+        m->kvb = work_alloc(c->dv * 4); m->deltab = work_alloc(c->dv * 4);
+        m->scoresb = work_alloc((size_t)(c->max_pos + 16) * 4);
+        m->qqb = work_alloc(c->hd); m->wqb = work_alloc(c->max_pos + 16);
+        if (!m->k16b || !m->q16b || !m->kvb || !m->deltab || !m->scoresb || !m->qqb || !m->wqb) return -1;
+    }
     g_fast = g_slow = 0;
     for (int l = 0; l < c->layers; l++) { int rc = layer_state(m, &m->L[l], l); if (rc) return rc; }
     int nw = 0, GD = c->kv_heads * c->hd, dec = 0;
@@ -369,8 +389,8 @@ static int32_t gdn_rows_q16(int16_t *R, const int16_t *kh, const float *delta, f
                             const int16_t *qh, float *out, float oscale) {
 #if defined(MQ_PIE)
     if (mq4_pie && mq4_pie_rows && ((((uintptr_t)R) | ((uintptr_t)kh) | ((uintptr_t)qh)) & 15) == 0 && (dk & 7) == 0) {
-        static int16_t mx[8] __attribute__((aligned(16))), mn[8] __attribute__((aligned(16)));
-        static int16_t ae[2] __attribute__((aligned(4)));
+        int16_t mx[8] __attribute__((aligned(16))), mn[8] __attribute__((aligned(16)));   // not static: two cores
+        int16_t ae[2] __attribute__((aligned(4)));
         __asm__ volatile("ee.zero.q q4\n\tee.zero.q q5" ::: "memory");
         for (int j = 0; j < dv; j++) {
             int16_t *r = R + (size_t)j * dk;
@@ -464,6 +484,41 @@ static void delta_q16(int16_t *R, float *sp, int32_t *mp, const float *q, const 
     *sp = ns; *mp = nm;
 }
 
+// The value heads of one GDN step, hv in [lo, hi): w = 1 is the other core (its own scratch, ADR-027).
+typedef struct { MQ4Model *m; MQ4Layer *L; float *q, *k, *v, *z, *b, *ga; int rep, pos; } GdnJob;
+static void gdn_heads(void *arg, int lo, int hi, int w) {
+    GdnJob *J = arg; MQ4Model *m = J->m; MQ4Layer *L = J->L; MQ4Config *c = &m->c;
+    float *q = J->q, *k = J->k, *v = J->v, *z = J->z, *b = J->b, *ga = J->ga;
+    int rep = J->rep, pos = J->pos;
+    for (int hv = lo; hv < hi; hv++) {
+        float beta = sigm(b[hv]);
+        float g = pos == 0 ? -60.0f : -expf(L->A_log[hv]) * softplus(ga[hv] + L->dt_bias[hv]);
+        float a = expf(g);
+#ifdef MQ_TRACE
+        if (mq4_trace) { mq4_trace->gdn_beta[g_tl * c->nv + hv] = beta; mq4_trace->gdn_decay[g_tl * c->nv + hv] = a; }
+#endif
+        const float *qh = q + (hv / rep) * c->dk, *kh = k + (hv / rep) * c->dk;
+        float *o = m->gdn_out + hv * c->dv;
+        size_t off = (size_t)hv * c->dk * c->dv;
+        if (m->state_fmt == MQ4_STATE_Q16)
+            delta_q16((int16_t *)L->S + off, &L->S_scale[hv], &L->S_max[hv], qh, kh, v + hv * c->dv, a, beta, o,
+                      w ? m->k16b : m->k16, w ? m->q16b : m->q16, w ? m->deltab : m->delta, c->dk, c->dv);
+        else if (m->state_fmt == MQ4_STATE_I16)
+            delta_i16((int16_t *)L->S + off, &L->S_scale[hv], &L->S_max[hv], qh, kh, v + hv * c->dv, a, beta, o,
+                      w ? m->kvb : m->kv, w ? m->deltab : m->delta, c->dk, c->dv);
+        else
+            delta_f32((float *)L->S + off, qh, kh, v + hv * c->dv, a, beta, o, w ? m->kvb : m->kv, w ? m->deltab : m->delta, c->dk, c->dv);
+        if (L->Sm) {                                     // loop memory state (j < pos), read with the same query
+            float *Sm = L->Sm + off;
+            if (pos == 0) memset(Sm, 0, (size_t)c->dk * c->dv * 4);
+            for (int i = 0; i < c->dk; i++) { const float *r = Sm + (size_t)i * c->dv; float qi = qh[i];
+                for (int j = 0; j < c->dv; j++) o[j] += r[j] * qi; }
+        }
+        rmsnorm(o, o, L->gnorm, c->dv, c->eps);
+        for (int j = 0; j < c->dv; j++) o[j] *= sigm(z[hv * c->dv + j]);
+    }
+}
+
 static void gdn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t) {
     MQ4Config *c = &m->c;
     int kd = c->nk * c->dk, vd = c->nv * c->dv, C = 2 * kd + vd, K = c->conv_k;
@@ -485,34 +540,9 @@ static void gdn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t) {
         l2norm(q + hk * c->dk, c->dk); l2norm(k + hk * c->dk, c->dk);
         for (int i = 0; i < c->dk; i++) q[hk * c->dk + i] *= qs;
     }
-    int rep = c->nv / c->nk;
-    for (int hv = 0; hv < c->nv; hv++) {
-        float beta = sigm(b[hv]);
-        float g = pos == 0 ? -60.0f : -expf(L->A_log[hv]) * softplus(ga[hv] + L->dt_bias[hv]);
-        float a = expf(g);
-#ifdef MQ_TRACE
-        if (mq4_trace) { mq4_trace->gdn_beta[g_tl * c->nv + hv] = beta; mq4_trace->gdn_decay[g_tl * c->nv + hv] = a; }
-#endif
-        const float *qh = q + (hv / rep) * c->dk, *kh = k + (hv / rep) * c->dk;
-        float *o = m->gdn_out + hv * c->dv;
-        size_t off = (size_t)hv * c->dk * c->dv;
-        if (m->state_fmt == MQ4_STATE_Q16)
-            delta_q16((int16_t *)L->S + off, &L->S_scale[hv], &L->S_max[hv], qh, kh, v + hv * c->dv, a, beta, o,
-                      m->k16, m->q16, m->delta, c->dk, c->dv);
-        else if (m->state_fmt == MQ4_STATE_I16)
-            delta_i16((int16_t *)L->S + off, &L->S_scale[hv], &L->S_max[hv], qh, kh, v + hv * c->dv, a, beta, o,
-                      m->kv, m->delta, c->dk, c->dv);
-        else
-            delta_f32((float *)L->S + off, qh, kh, v + hv * c->dv, a, beta, o, m->kv, m->delta, c->dk, c->dv);
-        if (L->Sm) {                                     // loop memory state (j < pos), read with the same query
-            float *Sm = L->Sm + off;
-            if (pos == 0) memset(Sm, 0, (size_t)c->dk * c->dv * 4);
-            for (int i = 0; i < c->dk; i++) { const float *r = Sm + (size_t)i * c->dv; float qi = qh[i];
-                for (int j = 0; j < c->dv; j++) o[j] += r[j] * qi; }
-        }
-        rmsnorm(o, o, L->gnorm, c->dv, c->eps);
-        for (int j = 0; j < c->dv; j++) o[j] *= sigm(z[hv * c->dv + j]);
-    }
+    GdnJob J = {m, L, q, k, v, z, b, ga, c->nv / c->nk, pos};
+    if (par_on(MQ4_PAR_GDN) && c->nv >= 2) mq4_par(gdn_heads, &J, c->nv);
+    else gdn_heads(&J, 0, c->nv, 0);
 #ifdef MQ_TRACE
     if (mq4_trace) {
         memcpy(mq4_trace->gdn_out + (size_t)g_tl * vd, m->gdn_out, (size_t)vd * 4);
@@ -614,6 +644,32 @@ static void gdn_mem_append(MQ4Model *m, MQ4Layer *L, const float *src) {
     }
 }
 
+// The query heads of one attention step, hh in [lo, hi): w = 1 is the other core (its own scratch, ADR-027).
+typedef struct { MQ4Model *m; MQ4Layer *L; float *h; const float *cs, *sn; int pos, nd, GD; float scale; } AttnJob;
+static void attn_heads(void *arg, int lo, int hi, int w) {
+    AttnJob *J = arg; MQ4Model *m = J->m; MQ4Layer *L = J->L; MQ4Config *c = &m->c;
+    int H = c->heads, hd = c->hd, G = c->kv_heads, pos = J->pos, nd = J->nd, GD = J->GD;
+    float *h = J->h, scale = J->scale; const float *cs = J->cs, *sn = J->sn;
+    for (int hh = lo; hh < hi; hh++) {
+        float *qh = h + hh * 2 * hd, *gate = qh + hd;
+        rmsnorm(qh, qh, L->q_norm, hd, c->eps);
+        rope(qh, c->rot, cs, sn);
+        int g = hh / (H / G);
+        float *o = m->att + hh * hd;
+#ifdef MQ_TRACE
+        g_tr_p = mq4_trace ? mq4_trace->attn_p + ((size_t)g_tl * H + hh) * c->max_pos : NULL;
+#endif
+        attend_q8(o, qh, L->kq + (size_t)g * hd, L->ks + g, L->vT + (size_t)g * hd * c->max_pos, L->vs + g, w ? m->qqb : m->qq,
+                  w ? m->wqb : m->wq, w ? m->scoresb : m->scores, pos, hd, G * hd, G, c->max_pos, scale,
+                  m->depth + g * hd, m->depth + GD + g * hd, nd, 2 * GD);
+        for (int i = 0; i < hd; i++) o[i] *= sigm(gate[i]);
+#ifdef MQ_TRACE
+        if (mq4_trace && mq4_trace->attn_gate)
+            for (int i = 0; i < hd; i++) mq4_trace->attn_gate[((size_t)g_tl * H + hh) * hd + i] = sigm(gate[i]);
+#endif
+    }
+}
+
 static void attn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t, const float *cs, const float *sn, int cross,
                       int depth) {
     MQ4Config *c = &m->c;
@@ -629,24 +685,9 @@ static void attn_step(MQ4Model *m, MQ4Layer *L, int pos, uint64_t *t, const floa
     kv_store(m, L, pos, kk, vv, L->k_norm, cs, sn);
     int nd = depth ? m->n_depth : 0, GD = G * hd;
     float scale = 1.0f / sqrtf((float)hd);
-    for (int hh = 0; hh < H; hh++) {
-        float *qh = h + hh * 2 * hd, *gate = qh + hd;
-        rmsnorm(qh, qh, L->q_norm, hd, c->eps);
-        rope(qh, c->rot, cs, sn);
-        int g = hh / (H / G);
-        float *o = m->att + hh * hd;
-#ifdef MQ_TRACE
-        g_tr_p = mq4_trace ? mq4_trace->attn_p + ((size_t)g_tl * H + hh) * c->max_pos : NULL;
-#endif
-        attend_q8(o, qh, L->kq + (size_t)g * hd, L->ks + g, L->vT + (size_t)g * hd * c->max_pos, L->vs + g, m->qq,
-                  m->wq, m->scores, pos, hd, G * hd, G, c->max_pos, scale,
-                  m->depth + g * hd, m->depth + GD + g * hd, nd, 2 * GD);
-        for (int i = 0; i < hd; i++) o[i] *= sigm(gate[i]);
-#ifdef MQ_TRACE
-        if (mq4_trace && mq4_trace->attn_gate)
-            for (int i = 0; i < hd; i++) mq4_trace->attn_gate[((size_t)g_tl * H + hh) * hd + i] = sigm(gate[i]);
-#endif
-    }
+    AttnJob J = {m, L, h, cs, sn, pos, nd, GD, scale};
+    if (par_on(MQ4_PAR_ATTN) && H >= 2) mq4_par(attn_heads, &J, H);
+    else attn_heads(&J, 0, H, 0);
 #ifdef MQ_TRACE
     g_tr_p = NULL;
     if (mq4_trace) memcpy(mq4_trace->head_out + (size_t)g_tl * H * hd, m->att, (size_t)H * hd * 4);
@@ -896,7 +937,9 @@ float *mq4_step(MQ4Model *m, int token, int pos) {
         }
         PROF_ADD(MQ4P_LOOP, t);
     }
+    g_mbit = MQ4_PAR_HEAD;
     matmul(m, m->logits, &m->emb, m->xn);
+    g_mbit = MQ4_PAR_MAT;
     PROF_ADD(MQ4P_HEAD, t);
     return m->logits;
 }

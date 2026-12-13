@@ -29,7 +29,7 @@ layer; it was built, tested and taken out (ADR-023). In its place the model got 
 | context | 512 tokens |
 | training | 514M tokens of TinyStories V2 from scratch, then 120M tokens of TinyStoriesInstruct orders with 3 of 32 windows of replayed pretraining text |
 | in the browser | 8-bit weights, 15.6 MB |
-| on the board | 4-bit (W4R) after quantization-aware training, 8.0 MB; it writes 35.6 tokens per second on one core of an ESP32-S3 microcontroller, 33.6 while streaming over Wi-Fi |
+| on the board | 4-bit (W4R) after quantization-aware training, 8.0 MB; it writes 35.6 tokens per second on one core of an ESP32-S3 microcontroller (33.6 while streaming over Wi-Fi) and 41.4 on both cores (37.9 streaming, ADR-027) |
 
 ## How it was made
 
@@ -72,7 +72,7 @@ the one being trained in `data-hot/`, and write the runs to `runs/`. Training us
 The C engine on a computer:
 
 ```bash
-mkdir -p build && cc -O2 -o build/host_check esp/host_check.c esp/mq4.c esp/mq4_build.c esp/mq4_image.c -lm
+mkdir -p build && cc -O2 -o build/host_check esp/host_check.c esp/mq4.c esp/mq4_build.c esp/mq4_image.c -lm -lpthread
 build/host_check model.mq4w img 150
 ```
 
