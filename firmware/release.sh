@@ -8,9 +8,9 @@
 # It refuses to run while firmware/.env exists (a build with .env holds a Wi-Fi password), builds from a clean folder,
 # and checks that the firmware has none of the home Wi-Fi code before it writes the image.
 set -eu
-cd "$(dirname "$0")"
-MODEL=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+MODEL=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")   # before the cd: the path may be relative to here
 VERSION=$2
+cd "$(dirname "$0")"
 OUT=build/micro-qwen4-umolt-esp32s3-v$VERSION.bin
 
 if [ -e .env ]; then
