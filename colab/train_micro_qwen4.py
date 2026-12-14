@@ -2,12 +2,20 @@
 # # Train micro-qwen4-UMoLT from scratch
 #
 # This notebook repeats the whole recipe of [micro-qwen4-UMoLT](https://huggingface.co/olanokhin/micro-qwen4-umolt) on a
-# free Colab GPU: a hybrid language model of 15.2M parameters (Gated DeltaNet and gated attention, 24 experts with a
+# Colab T4 GPU: a hybrid language model of 15.2M parameters (Gated DeltaNet and gated attention, 24 experts with a
 # shared one, U-MoLT loops) that writes short stories to order. It runs in the [TensorLupa](https://tensorlupa.com) studio
 # and on an ESP32-S3 microcontroller.
 #
 # The steps are separate, and every step saves its result to your Google Drive. If Colab disconnects, run the
 # notebook again: finished steps are skipped and a training step continues from its last checkpoint.
+#
+# The full run was made in one session on a T4 paid with Colab compute units. On the free tier it can take several
+# sessions, and whether it fits is up to Colab: free notebooks run for at most 12 hours, often less, idle runtimes are
+# stopped, and the limits are not published ([Colab FAQ](https://research.google.com/colaboratory/faq.html)). Keep the
+# Drive connected and go step by step; start the base model, the longest step, at the beginning of a fresh session and
+# keep the tab open. After a disconnect, or the next day, run the notebook again: finished steps are skipped and a
+# training step goes on from its last checkpoint (one every 10 minutes). There is no guarantee that the free tier gives
+# a GPU for long enough at a given time.
 #
 # | Step | What it does | Time on a T4 |
 # |---|---|---|

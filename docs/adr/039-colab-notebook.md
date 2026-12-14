@@ -38,8 +38,8 @@ Correctness on the Mac (PyTorch 2.1, CPU) against MLX on the published weights; 
 Triton 3.8) with `colab/bench_speed.py`: batch 32 x 512, 8 different random batches, 10 warmup steps out of the timing.
 The notebook ran end to end on a T4 in its quick mode (5M base tokens, 2M instruction, 1M QAT) through the Colab CLI,
 and once more with a training step interrupted after its first checkpoint. The full recipe ran once on a T4 on
-2026-12-14, also through the Colab CLI, with the work on the machine's disk (Drive did not mount from the CLI) and
-copied to the author's Mac every 10 minutes.
+2026-12-14, paid with Colab compute units, also through the Colab CLI, with the work on the machine's disk (Drive did
+not mount from the CLI) and copied to the author's Mac every 10 minutes.
 
 ## Results
 
@@ -115,6 +115,10 @@ does, and zips everything.
 
 - The model has two implementations. `mq4_torch.py` is checked against MLX by the numbers above; a change to the
   architecture or the recipe has to go into both.
+- The full run was made in one session on a paid T4. On the free tier it can take several sessions and is up to Colab,
+  whose FAQ gives at most 12 hours per notebook and publishes no other limits. The README tells the user to go step by
+  step with the Drive connected and to start the base model (2.7 h, the longest step) in a fresh session; a disconnect
+  then costs at most 10 minutes of training and the compile. A full run on the free tier was not tried.
 - A full run on a T4 gives the published bits per byte within 0.7% (0.4180, 0.3855, 0.3946 against 0.4201, 0.3829,
   0.3940), one seed.
 - The data steps run in a child process, so the training no longer starts about 4.5 GB heavier, and a

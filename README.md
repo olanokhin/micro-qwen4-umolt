@@ -86,11 +86,26 @@ build/host_check model.mq4w img 150
 
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/olanokhin/micro-qwen4-umolt/blob/main/colab/train_micro_qwen4.ipynb)
 
-The notebook repeats the whole recipe on a free T4 GPU in about 4.5 hours: the tokenizer and the data from
-TinyStories, the base model, instruction tuning, and quantization-aware training for the board. Every step saves its
-result to your Google Drive, so after a disconnect you run the notebook again and it continues where it stopped. At
-the end you get the 8-bit file for the [TensorLupa](https://tensorlupa.com) studio, the 4-bit file for the board, and
-the float32 weights. `QUICK = True` runs the whole chain on a small slice of the data in about 20 minutes.
+The notebook repeats the whole recipe on a T4 GPU in about 4.5 hours: the tokenizer and the data from TinyStories,
+the base model, instruction tuning, and quantization-aware training for the board. Every step saves its result to your
+Google Drive, so after a disconnect you run the notebook again and it continues where it stopped. At the end you get
+the 8-bit file for the [TensorLupa](https://tensorlupa.com) studio, the 4-bit file for the board, and the float32
+weights. `QUICK = True` runs the whole chain on a small slice of the data in about 20 minutes.
+
+The full run was made in one session on a T4 paid with Colab compute units. On the free tier it can take several
+sessions, and whether it fits is up to Colab: free notebooks run for at most 12 hours, often less, depending on
+availability and on how much you used Colab lately; idle runtimes are stopped; the limits are not published and
+change over time ([Colab FAQ](https://research.google.com/colaboratory/faq.html)). The notebook is built for this:
+
+- Let it connect your Google Drive. Every step writes its result there, and the training steps also save a checkpoint
+  every 10 minutes.
+- Go step by step. The steps take about 25 minutes (data), 2.7 hours (base model, including about 8 minutes of the
+  first compile), 30 minutes (instruction data), 40 minutes (instruction tuning) and 10 minutes (QAT). The base model
+  is the longest one; start it at the beginning of a fresh session and keep the tab open.
+- After a disconnect, or the next day if the free GPU time ran out, run the notebook again. Finished steps are skipped,
+  and a training step goes on from its last checkpoint: you lose at most 10 minutes of training and the compile.
+
+There is no guarantee that the free tier gives a GPU for long enough at a given time.
 
 The model in the notebook is a PyTorch port of the MLX code with the same parameter names; it was checked against MLX
 on the published weights (ADR-039).
