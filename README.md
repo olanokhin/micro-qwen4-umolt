@@ -86,7 +86,7 @@ build/host_check model.mq4w img 150
 
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/olanokhin/micro-qwen4-umolt/blob/main/colab/train_micro_qwen4.ipynb)
 
-The notebook repeats the whole recipe on a free T4 GPU in about 3.5 hours: the tokenizer and the data from
+The notebook repeats the whole recipe on a free T4 GPU in about 4.5 hours: the tokenizer and the data from
 TinyStories, the base model, instruction tuning, and quantization-aware training for the board. Every step saves its
 result to your Google Drive, so after a disconnect you run the notebook again and it continues where it stopped. At
 the end you get the 8-bit file for the [TensorLupa](https://tensorlupa.com) studio, the 4-bit file for the board, and

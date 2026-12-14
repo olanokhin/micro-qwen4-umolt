@@ -37,7 +37,9 @@ kernels: the 24 experts, the Gated DeltaNet recurrence and the loss over 4128 to
 Correctness on the Mac (PyTorch 2.1, CPU) against MLX on the published weights; speed on a Colab T4 (PyTorch 2.14,
 Triton 3.8) with `colab/bench_speed.py`: batch 32 x 512, 8 different random batches, 10 warmup steps out of the timing.
 The notebook ran end to end on a T4 in its quick mode (5M base tokens, 2M instruction, 1M QAT) through the Colab CLI,
-and once more with a training step interrupted after its first checkpoint.
+and once more with a training step interrupted after its first checkpoint. The full recipe ran once on a T4 on
+2026-12-14, also through the Colab CLI, with the work on the machine's disk (Drive did not mount from the CLI) and
+copied to the author's Mac every 10 minutes.
 
 ## Results
 
@@ -74,9 +76,24 @@ build the block mask), CUDA graphs (the experts get a different number of tokens
 `capture_scalar_outputs` removes a graph break at the experts' padding but does not change the compile time (470 s vs
 468 s) or the speed.
 
-The full recipe comes to about 3.5 hours on a T4: about 2.3 h for the 514M base tokens, 35 min of instruction tuning,
-10 min of QAT, and the data steps. The data steps and the full run were not timed end to end; the quick run took
-about 20 minutes, most of it the first compile.
+The full run on a T4, one seed, against the published MLX run:
+
+| Step | Time | bpb | Published |
+|---|---|---|---|
+| 1. Data and tokenizer | 24 min | | |
+| 2. Base, 514M tokens | 2.6 h at 55.3k tok/s, plus about 8 min for the first compile | 0.4180 | 0.4201 |
+| 3. Instruction data | 29 min | | |
+| 4. Instruction tuning, 120M tokens | 39 min | 0.3855 | 0.3829 |
+| 5. QAT, 30M tokens | 10 min | 0.3946 | 0.3940 |
+| 6. Check and zip | a few minutes | | |
+
+The whole recipe takes about 4.5 hours. The notebook's own table had said 2.3 h for the base; the measured 55.3k tok/s
+gives 2.6 h. The three numbers are within 0.7% of the published ones, from one seed each.
+
+The first process of the full run was killed by the out-of-memory killer at base step 1319: it had prepared the data
+before training and held 7.4 GB of the machine's 12.9 GB. It went on from the checkpoint in a new process, which held
+2.9 GB from start to end. The night before, a first attempt with the work on the machine's disk was lost with the
+machine, most likely the same way.
 
 ## Decision
 
@@ -96,12 +113,15 @@ does, and zips everything.
 
 - The model has two implementations. `mq4_torch.py` is checked against MLX by the numbers above; a change to the
   architecture or the recipe has to go into both.
-- The notebook's numbers are those of a quick run. A full run on a T4 has not been compared with the published
-  bits per byte (0.4201 base, 0.3829 instruction, 0.3940 QAT).
+- A full run on a T4 gives the published bits per byte within 0.7% (0.4180, 0.3855, 0.3946 against 0.4201, 0.3829,
+  0.3940), one seed.
+- The data step leaves its memory held in the process that then trains. In a notebook that runs all cells in one
+  kernel this is the case that was killed; a run that continues after a restart is not affected.
 - The board file's engine check now uses a reference computed with the board rounding, so its agreement says how well
   the engine follows the QAT model, not how far 4 bits are from the float model.
 
 ## Data
 
 - Scripts: `colab/mq4_torch.py`, `colab/train_micro_qwen4.py`, `colab/build_notebook.py`, `colab/bench_speed.py`
-- Runs: Colab T4 sessions, quick mode, outputs not kept
+- Runs: Colab T4 sessions, quick mode, outputs not kept; the full run of 2026-12-14, its log, eval files and weights
+  kept on the author's Mac, not in this repository

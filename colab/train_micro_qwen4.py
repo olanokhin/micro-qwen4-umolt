@@ -11,10 +11,10 @@
 #
 # | Step | What it does | Time on a T4 |
 # |---|---|---|
-# | 1. Data and tokenizer | TinyStories V2, a byte-level BPE tokenizer of 4096 tokens, whole stories packed into windows of 512 | ~20 min |
-# | 2. Base model | 514M tokens of stories: the model learns to continue a story | ~2.3 h |
-# | 3. Instruction data | TinyStoriesInstruct as pairs "order, story": three words and the switches dialogue, bad ending, moral, twist | ~20 min |
-# | 4. Instruction tuning | 120M tokens, the loss on the answers only. Gives the **8-bit file for the studio** | ~35 min |
+# | 1. Data and tokenizer | TinyStories V2, a byte-level BPE tokenizer of 4096 tokens, whole stories packed into windows of 512 | ~25 min |
+# | 2. Base model | 514M tokens of stories: the model learns to continue a story | ~2.7 h |
+# | 3. Instruction data | TinyStoriesInstruct as pairs "order, story": three words and the switches dialogue, bad ending, moral, twist | ~30 min |
+# | 4. Instruction tuning | 120M tokens, the loss on the answers only. Gives the **8-bit file for the studio** | ~40 min |
 # | 5. QAT (optional) | 30M more tokens with the weights rounded to 4 bits as the board stores them. Gives the **4-bit file for the board** | ~10 min |
 # | 6. Check and download | The board's C engine runs your files here and writes stories; everything goes into one zip | ~2 min |
 #
