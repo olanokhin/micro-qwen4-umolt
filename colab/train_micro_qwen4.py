@@ -390,7 +390,7 @@ def train(run, data, tokens, lr, muon_lr, warmup, seed=0, init=None, answer_only
     print(f"{run.name}: {total} steps of {BATCH}x{WIN} tokens ({tokens / 1e6:.0f}M), peak lr {lr}, Muon {muon_lr}"
           + (", QAT" if qat else "") + ". The first step compiles the model: about 8 minutes the first time, seconds later.",
           flush=True)
-    t0 = t_ckpt = t_log = time.time(); s0 = step; losses = []
+    t0 = t_ckpt = t_log = time.time(); s_log = step; losses = []
     use_scale = AMP == torch.float16
     while step < total:
         f = lr_factor(step)
@@ -418,10 +418,10 @@ def train(run, data, tokens, lr, muon_lr, warmup, seed=0, init=None, answer_only
         opt_m.zero_grad(set_to_none=True); opt_a.zero_grad(set_to_none=True)
         now = time.time()
         if now - t_log > 60 or step == total:
-            tps = (step - s0) * tok_per_step / (now - t0)
+            tps = (step - s_log) * tok_per_step / (now - t_log)   # since the last line: the compile does not count
             print(f"  step {step}/{total}  loss {np.mean(losses[-50:]):.3f}  {tps:,.0f} tok/s  "
                   f"left {(total - step) * tok_per_step / max(tps, 1) / 60:.0f} min", flush=True)
-            t_log = now
+            t_log = now; s_log = step
         if now - t_ckpt > CHECKPOINT_MIN * 60 and step < total:
             torch.save({"model": model.state_dict(), "muon": opt_m.state_dict(), "adamw": opt_a.state_dict(),
                         "step": step, "scale": scale}, str(ckpt) + ".tmp")
