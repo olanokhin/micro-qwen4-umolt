@@ -118,6 +118,7 @@ flowchart TD
   A036["<b>ADR-036</b> Replay of pretraining text in the instruction stage<br/>· dataset orders without replay (control, run 2 of ADR-032)<br/>✓ replay, 3 of 32 windows<br/>· replay, 10 of 32 windows (rejected: the words lose)<br/>· orders without the plot (ADR-034, ADR-035, rejected: the words lose)"]
   A037["<b>ADR-037</b> Quantization-aware training of the instruction model for the board (W4R)<br/>· no QAT (control: W4R of replay 3, seed 0, as trained)<br/>✓ QAT W4R, 30M tokens"]
   A038["<b>ADR-038</b> Commits point to ADRs, ADRs list no commit hashes<br/>· links both ways, the ADR lists the hashes (control, ADR-001)<br/>✓ only the commit carries `ADR: NNN`"]
+  A039["<b>ADR-039</b> A Colab notebook repeats the whole recipe in PyTorch: fp16 compute with fp32 master weights on a T4<br/>· pure fp32<br/>· pure fp16<br/>✓ fp16 compute with fp32 master weights and optimizer, bf16 on Ampere and later"]
   A002 --> A003
   A003 --> A004
   A005 --> A006
@@ -162,6 +163,7 @@ flowchart TD
   A035 --> A036
   A036 --> A037
   A001 --> A038
+  A037 --> A039
   classDef old fill:#eee,color:#888,stroke:#bbb
   classDef open stroke-dasharray:4 3,stroke-width:2px
 ```
@@ -206,4 +208,5 @@ flowchart TD
 - [ADR-036](036-replay.md) Replay of pretraining text in the instruction stage (2026-12-05, accepted: replay 3 of 32 (the author, 2026-12-06); replay 10 of 32 out (the words lose)): chosen replay, 3 of 32 windows; against: dataset orders without replay (control, run 2 of ADR-032), replay, 10 of 32 windows (rejected: the words lose), orders without the plot (ADR-034, ADR-035, rejected: the words lose); builds on ADR-031, ADR-033, ADR-034, ADR-035
 - [ADR-037](037-qat-w4r.md) Quantization-aware training of the instruction model for the board (W4R) (2026-12-06, accepted): chosen QAT W4R, 30M tokens; against: no QAT (control: W4R of replay 3, seed 0, as trained); builds on ADR-024, ADR-026, ADR-036
 - [ADR-038](038-commits-point-to-adrs.md) Commits point to ADRs, ADRs list no commit hashes (2026-12-12, accepted): chosen only the commit carries `ADR: NNN`; against: links both ways, the ADR lists the hashes (control, ADR-001); builds on ADR-001
+- [ADR-039](039-colab-notebook.md) A Colab notebook repeats the whole recipe in PyTorch: fp16 compute with fp32 master weights on a T4 (2026-12-14, accepted): chosen fp16 compute with fp32 master weights and optimizer, bf16 on Ampere and later; against: pure fp32, pure fp16; builds on ADR-004, ADR-037
 <!-- /tree -->

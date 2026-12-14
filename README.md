@@ -50,6 +50,7 @@ carries the line `ADR: NNN`: `git log --grep='ADR: 026'` lists the commits of on
 | `scripts/` | Data preparation, the trainer (`train.py`), the evals, the export to the C engine and the board image, and the grid scripts of every ADR |
 | `esp/` | The C inference engine (`mq4.c`), the image format, and `host_check.c`, which runs the engine on a computer and compares it with MLX |
 | `experiments/` | Board benchmarks (memory, layouts, Wi-Fi), the instruction eval detectors, data fit and overlap checks |
+| `colab/` | The Colab notebook that trains the model from scratch in PyTorch (`train_micro_qwen4.ipynb`), its source and the PyTorch port of the model (`mq4_torch.py`) |
 | `tests/` | Kernel and model tests |
 | `docs/adr/` | The decision records |
 
@@ -75,6 +76,19 @@ The C engine on a computer:
 mkdir -p build && cc -O2 -o build/host_check esp/host_check.c esp/mq4.c esp/mq4_build.c esp/mq4_image.c -lm -lpthread
 build/host_check model.mq4w img 150
 ```
+
+### Train it on Colab
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/olanokhin/micro-qwen4-umolt/blob/main/colab/train_micro_qwen4.ipynb)
+
+The notebook repeats the whole recipe on a free T4 GPU in about 3.5 hours: the tokenizer and the data from
+TinyStories, the base model, instruction tuning, and quantization-aware training for the board. Every step saves its
+result to your Google Drive, so after a disconnect you run the notebook again and it continues where it stopped. At
+the end you get the 8-bit file for the [TensorLupa](https://tensorlupa.com) studio, the 4-bit file for the board, and
+the float32 weights. `QUICK = True` runs the whole chain on a small slice of the data in about 20 minutes.
+
+The model in the notebook is a PyTorch port of the MLX code with the same parameter names; it was checked against MLX
+on the published weights (ADR-039).
 
 ## Related
 
