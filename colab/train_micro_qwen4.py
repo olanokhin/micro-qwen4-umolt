@@ -664,5 +664,5 @@ print(f"{ZIP}: {ZIP.stat().st_size / 1e6:.1f} MB")
 try:
     from google.colab import files
     files.download(str(ZIP))
-except ImportError:
+except Exception:                             # not in a notebook (the script run)
     print("the files are in", OUT.resolve())
