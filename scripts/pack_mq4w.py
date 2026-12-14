@@ -5,9 +5,10 @@ MLX reference, in one file for the "model" flash partition.
     PYTHONPATH=. python scripts/pack_mq4w.py build/mq4/long-h32-muon.f32 build/mq4/long-h32-muon.mq4w
     build/host_check build/mq4/long-h32-muon.mq4w img 150      # what the board should print
 
---studio: the browser studio's image (TensorLupa): W8 matrices (image version 5) and, after the reference, the BPE
-merges for the text encoder: int32 n, then n triples uint16 (left id, right id, merged id) by rank, as micro-qwen3's
-model.bin.
+After the reference come the BPE merges for the text encoder: int32 n, then n triples uint16 (left id, right id,
+merged id) by rank, as micro-qwen3's model.bin. The studio and the board firmware encode the order's words with them.
+
+--studio: the browser studio's image (TensorLupa): W8 matrices (image version 5).
 
 Token texts are the raw bytes of every id (byte-level BPE: the GPT-2 byte alphabet mapped back); <|endoftext|> and
 the reserved ids have none.
@@ -75,7 +76,8 @@ ex += struct.pack("<i", len(prompts))
 for ids in prompts:
     ex += struct.pack("<i", len(ids)) + np.asarray(ids, np.int32).tobytes()
 ex += struct.pack("<i", n) + ref.astype(np.int32).tobytes() + logits.argmax(1).astype(np.int32).tobytes()
-if a.studio:
+# the BPE merges: the studio and the board firmware (firmware/) encode the order's words with them
+if True:
     model = json.loads(tok.to_str())["model"]
     vocab = model["vocab"]
     merges = [m.split(" ") if isinstance(m, str) else m for m in model["merges"]]
@@ -88,4 +90,4 @@ total = len(img) + len(ex)
 struct.pack_into("<i", img, 8, total)
 Path(a.out).write_bytes(bytes(img) + ex)
 print(f"{a.out}: {total / 1e6:.2f} MB ({total} bytes), {V} token texts, {len(prompts)} prompts, {n} reference tokens"
-      + (", BPE merges" if a.studio else ""))
+      + ", BPE merges")

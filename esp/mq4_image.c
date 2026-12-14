@@ -141,7 +141,7 @@ int mq4_image_load(MQ4Model *m, const uint8_t *img, size_t len, MQ4Extras *x, vo
     for (int i = 0; i < x->n_prompts; i++) { plen[i] = *e++; x->prompt[i] = e; e += plen[i]; }
     x->n_ref = *e++; x->ref = e; e += x->n_ref; x->ref_argmax = e;
     e += x->n_ref;
-    if ((const uint8_t *)(e + 1) <= img + len) {      // studio images: the BPE merges
+    if ((const uint8_t *)(e + 1) <= img + len) {      // the BPE merges (older board images have none)
         x->n_merges = *e++; x->merges = (const uint16_t *)e;
         if ((const uint8_t *)(x->merges + 3 * (size_t)x->n_merges) > img + len) { x->n_merges = 0; x->merges = NULL; }
     }

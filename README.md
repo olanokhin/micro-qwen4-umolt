@@ -48,6 +48,7 @@ carries the line `ADR: NNN`: `git log --grep='ADR: 026'` lists the commits of on
 |---|---|
 | `micro_qwen4/` | The model in MLX (`model.py`), Metal kernels for Gated DeltaNet, RoPE and the loss, the Muon optimizer, board rounding for QAT (`quant.py`) |
 | `scripts/` | Data preparation, the trainer (`train.py`), the evals, the export to the C engine and the board image, and the grid scripts of every ADR |
+| `firmware/` | The board's web demo (ESP-IDF): its own Wi-Fi network, a page that orders stories and streams them, the USB console; `release.sh` builds the one-file release image |
 | `esp/` | The C inference engine (`mq4.c`), the image format, and `host_check.c`, which runs the engine on a computer and compares it with MLX |
 | `experiments/` | Board benchmarks (memory, layouts, Wi-Fi), the instruction eval detectors, data fit and overlap checks |
 | `colab/` | The Colab notebook that trains the model from scratch in PyTorch (`train_micro_qwen4.ipynb`), its source and the PyTorch port of the model (`mq4_torch.py`) |
@@ -89,6 +90,52 @@ the float32 weights. `QUICK = True` runs the whole chain on a small slice of the
 
 The model in the notebook is a PyTorch port of the MLX code with the same parameter names; it was checked against MLX
 on the published weights (ADR-039).
+
+## Run it on a board
+
+You need an ESP32-S3 module with 16 MB flash and 8 MB PSRAM (N16R8).
+
+**From a terminal, without ESP-IDF.** Download `micro-qwen4-umolt-esp32s3-v1.0.0.bin` from the
+[latest release](../../releases/latest): it holds the bootloader, the partition table, the firmware and the model in
+one file.
+
+```bash
+pip install esptool
+esptool.py --chip esp32s3 --port PORT write_flash 0x0 micro-qwen4-umolt-esp32s3-v1.0.0.bin
+```
+
+**From source,** with ESP-IDF 5.3. The model is the 4-bit file from
+[Hugging Face](https://huggingface.co/olanokhin/micro-qwen4-umolt) (`board/micro-qwen4-umolt-qat-w4r.mq4w`) or the one
+your Colab run made; it goes into its own partition:
+
+```bash
+cd firmware
+idf.py set-target esp32s3
+idf.py -p PORT flash
+esptool.py --chip esp32s3 --port PORT --after no_reset write_flash 0x210000 micro-qwen4-umolt-qat-w4r.mq4w
+```
+
+**Using it.** The board starts its own Wi-Fi network **micro-qwen4** (password `microqwen`). Join it and open
+http://192.168.4.1. Type up to three words and switch on a dialogue, a bad ending, a moral or a twist if you like; the
+story appears as it is written, in small batches every 50 ms, with the speed. Completion mode continues a text of your
+own instead. The same seed writes the same story again, and the page shows the seed of every story. Two devices can
+join at once: one story is written while the next one waits. The network name and password are `AP_SSID` and
+`AP_PASS` at the top of `firmware/main/main.c`.
+
+The USB console works too: type the start of a story, or `/words cat moon cake moral` to order one (the feature names
+are `dialogue`, `bad-ending`, `moral` and `twist`); `/seed 278` before it fixes the seed of the next story.
+
+The board makes a story the way the TensorLupa studio does: the order as special tokens, a growing push for the
+requested words not used yet, a started word finished letter by letter, then top-k 40 and min-p 0.02 at temperature 0.6.
+It writes about 38 tokens per second, 35 while streaming to the page. The model runs on core 1 and hands half of every
+matrix to core 0, which also runs Wi-Fi and the web server (ADR-027).
+
+**Join your home Wi-Fi instead (optional).** Copy `firmware/.env.example` to `firmware/.env`, fill in your network
+name and password, and build from source as above. The board then joins your network and the page is at
+http://micro-qwen.local (or the address the console prints). Delete `.env` to go back to the board's own network.
+
+> A firmware built with `firmware/.env` contains your Wi-Fi name and password in plain form. Do not publish it, share
+> the .bin or flash it to a board you give away. `firmware/release.sh` refuses to build while `.env` exists.
 
 ## Related
 

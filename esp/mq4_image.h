@@ -13,7 +13,7 @@
 //   from its own flash partition and the firmware sets ng_tab_q or mq4_ng_read;
 //   extras (written by scripts/pack_mq4w.py): int32 n, int32 off[n+1], bytes (the text of every token id),
 //   int32 prompts, then per prompt int32 len and the ids, then int32 len and the ids of the reference tokens and
-//   int32 [len] the MLX argmax after each (from scripts/export_mq4.py); studio images (pack_mq4w.py --studio) then
+//   int32 [len] the MLX argmax after each (from scripts/export_mq4.py); then
 //   int32 n and n uint16 triples: the BPE merges (left id, right id, merged id) by rank.
 #pragma once
 #include <stdio.h>
@@ -23,7 +23,7 @@ typedef struct {
     int n_str; const int32_t *str_off; const uint8_t *str;   // token texts
     int n_prompts; const int32_t *prompt_len; const int32_t *prompt[8];
     int n_ref; const int32_t *ref, *ref_argmax;
-    int n_merges; const uint16_t *merges;                    // studio images: BPE merges (left, right, merged) by rank
+    int n_merges; const uint16_t *merges;                    // BPE merges (left, right, merged) by rank
 } MQ4Extras;
 
 // Points m's weights into img (len bytes, 16-aligned; it must outlive m); small arrays (experts) with alloc.
