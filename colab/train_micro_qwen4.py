@@ -144,6 +144,21 @@ def docs_from(repo, filename, limit=0):
         yield buf.strip()
 
 
+def in_child(step, *args):
+    """Runs a data step in a forked process. The step holds millions of small arrays and the tokenizer's threads; freed,
+    that memory stays with the process that used it, and in one kernel the training then starts 4.5 GB heavier (on a
+    T4 machine of 12.9 GB that was killed once). A child gives it all back when it ends."""
+    if not (Path(args[0]) / "meta.json").exists() and hasattr(os, "fork"):
+        import multiprocessing as mp, warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)    # Python 3.12+: fork of a process with threads
+            p = mp.get_context("fork").Process(target=step, args=args)
+            p.start(); p.join()
+        if p.exitcode != 0:
+            raise RuntimeError(f"{step.__name__} failed (exit code {p.exitcode}), see the lines above")
+    return step(*args)                        # the result from meta.json (or the step itself where fork is missing)
+
+
 def story_key(s):
     """A short hash of a story, to find the same story in two files (step 3)."""
     return int.from_bytes(hashlib.blake2b(" ".join(s.split()).encode(), digest_size=8).digest(), "little")
@@ -235,7 +250,7 @@ def prepare_stories(out):
 
 
 STORIES = WORK / "data-stories"
-print(json.dumps(prepare_stories(STORIES), indent=1))
+print(json.dumps(in_child(prepare_stories, STORIES), indent=1))
 
 # %% [markdown]
 # ## Training
@@ -572,7 +587,7 @@ def prepare_pairs(out, base):
 
 
 PAIRS = WORK / "data-pairs"
-print(json.dumps({k: v for k, v in prepare_pairs(PAIRS, STORIES).items() if k != "service_tokens"}, indent=1))
+print(json.dumps({k: v for k, v in in_child(prepare_pairs, PAIRS, STORIES).items() if k != "service_tokens"}, indent=1))
 
 # %% [markdown]
 # ## 4. Instruction tuning

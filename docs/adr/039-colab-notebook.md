@@ -93,7 +93,9 @@ gives 2.6 h. The three numbers are within 0.7% of the published ones, from one s
 The first process of the full run was killed by the out-of-memory killer at base step 1319: it had prepared the data
 before training and held 7.4 GB of the machine's 12.9 GB. It went on from the checkpoint in a new process, which held
 2.9 GB from start to end. The night before, a first attempt with the work on the machine's disk was lost with the
-machine, most likely the same way.
+machine, most likely the same way. The data steps now run in a forked child process, which returns its memory to the
+system when it ends: on the same T4 with the full data, the notebook's process held 0.72 GB after both data steps
+(peak 0.86 GB), and the data came out identical, token for token.
 
 ## Decision
 
@@ -115,8 +117,8 @@ does, and zips everything.
   architecture or the recipe has to go into both.
 - A full run on a T4 gives the published bits per byte within 0.7% (0.4180, 0.3855, 0.3946 against 0.4201, 0.3829,
   0.3940), one seed.
-- The data step leaves its memory held in the process that then trains. In a notebook that runs all cells in one
-  kernel this is the case that was killed; a run that continues after a restart is not affected.
+- The data steps run in a child process, so the training no longer starts about 4.5 GB heavier, and a
+  notebook that runs all cells in one kernel is no longer the case that was killed.
 - The board file's engine check now uses a reference computed with the board rounding, so its agreement says how well
   the engine follows the QAT model, not how far 4 bits are from the float model.
 
