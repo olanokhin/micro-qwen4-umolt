@@ -2,6 +2,8 @@
 
 [![Try it in TensorLupa](https://img.shields.io/badge/TensorLupa-try_in_browser-f2b33d)](https://tensorlupa.com/models/micro-qwen4-umolt) [![Flash a board from the browser](https://img.shields.io/badge/ESP32--S3-flash_from_browser-555)](https://tensorlupa.com/flash?m=q4) [![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-weights-ffd21e)](https://huggingface.co/olanokhin/micro-qwen4-umolt) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE) [![Ko-fi](https://img.shields.io/badge/Ko--fi-buy_me_a_coffee-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/olanokhin)
 
+**On the site:** [About the model](https://tensorlupa.com/models/micro-qwen4-umolt) · [How it was made](https://tensorlupa.com/docs/model/how-micro-qwen4-was-made/)
+
 A small hybrid language model, **15,220,082 parameters**, that writes short stories to order: three words and a few
 switches (dialogue, a bad ending, a moral, a twist). It is built for an ESP32-S3 microcontroller and runs in the
 browser in [TensorLupa](https://tensorlupa.com), where every step of it can be inspected.
